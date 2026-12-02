@@ -1,0 +1,46 @@
+{
+  "name": "unified-social-monorepo",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Unified Social: local-first social media manager (local web app + background service)",
+  "type": "module",
+  "license": "MIT",
+  "engines": {
+    "node": ">=22.12"
+  },
+  "workspaces": [
+    "packages/core",
+    "packages/jobs",
+    "packages/providers",
+    "packages/ai",
+    "packages/server",
+    "packages/web",
+    "packages/mcp",
+    "packages/cli"
+  ],
+  "scripts": {
+    "build": "npm run build -w @unified-social/web",
+    "start": "npm run build && node packages/cli/bin/unified-social.js start",
+    "dev:web": "npm run dev -w @unified-social/web",
+    "mcp": "node packages/cli/bin/unified-social.js mcp",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "lint": "eslint .",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "serve": "node packages/cli/bin/unified-social.js start",
+    "openapi": "node scripts/openapi.js"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "eslint": "^10.13.0",
+    "eslint-plugin-react-hooks": "^7.1.1",
+    "globals": "^17.13.0",
+    "prettier": "^3.9.10",
+    "undici": "^8.12.3",
+    "vitest": "^5.0.5"
+  },
+  "allowScripts": {
+    "better-sqlite3@12.11.1": true
+  }
+}

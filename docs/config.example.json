@@ -1,0 +1,99 @@
+{
+  "version": 1,
+  "host": "127.0.0.1",
+  "port": 4777,
+  "apiToken": "<generated on first start; never commit a real token>",
+  "agentToken": "<generated on first start>",
+  "workspaceAgentTokens": {},
+  "timezone": "America/Chicago",
+  "missedPosts": {
+    "policy": "hold",
+    "autoPublishWindowMinutes": 0
+  },
+  "network": {
+    "enabled": false,
+    "port": 4780,
+    "plainHttp": false
+  },
+  "internet": {
+    "enabled": false,
+    "port": 4781,
+    "bindHost": "127.0.0.1",
+    "publicUrl": "https://social.example.com",
+    "trustedProxies": ["127.0.0.1", "::1"],
+    "tlsCertFile": null,
+    "tlsKeyFile": null,
+    "allowAgentKeys": false
+  },
+  "demoMode": false,
+  "ownerName": "",
+  "workspaceName": "",
+  "ai": {
+    "enabled": false,
+    "provider": null,
+    "baseUrl": null,
+    "model": null,
+    "apiKeySecretId": null
+  },
+  "integrations": {
+    "reddit": {
+      "enabled": false
+    },
+    "brightdata": {
+      "enabled": false,
+      "apiKeySecretId": null,
+      "platforms": {
+        "tiktok": false,
+        "reddit": false,
+        "linkedin": false,
+        "facebook": false
+      },
+      "datasets": {
+        "tiktokPosts": "gd_lu702nij2f790tmv9h",
+        "redditPosts": "gd_lvz8ah06191smkebj4",
+        "linkedinPosts": "gd_lyy3tktm25m4avu764",
+        "facebookPagePosts": "gd_lkaxegm826bjpoo9m5"
+      },
+      "pricePerRecordUsd": 0.0015,
+      "refreshHours": 24,
+      "trendRecordsPerTerm": 10,
+      "creatorPosts": 10,
+      "maxRecordsPerRun": 100,
+      "pollSeconds": 30,
+      "maxPollMinutes": 60
+    }
+  },
+  "spendCaps": {
+    "x": {
+      "monthlyUsd": 5
+    },
+    "brightdata": {
+      "monthlyUsd": 5
+    }
+  },
+  "sync": {
+    "inboxMinutes": 15,
+    "xInboxMinutes": 60,
+    "linkedinInboxMinutes": 180,
+    "analyticsHours": 24,
+    "analyticsTimes": ["07:00", "18:00"],
+    "timeZone": "America/Chicago"
+  },
+  "linkedin": {
+    "dailyCallsPerMember": 90,
+    "dailyCallsPerApp": 450
+  },
+  "media": {
+    "maxVideoBytes": 4294967296
+  },
+  "tiktok": {
+    "businessApi": false
+  },
+  "trends": {
+    "refreshHours": 12,
+    "xRefreshHours": 24,
+    "xMaxResults": 10,
+    "igMediaLimit": 25,
+    "maxTerms": 5
+  }
+}

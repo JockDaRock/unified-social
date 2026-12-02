@@ -1,0 +1,24 @@
+node_modules/
+dist/
+coverage/
+*.log
+.env
+.env.*
+.unified-social/
+*.db
+*.db-*
+.DS_Store
+
+# Secrets, data dirs, certs and backups — never commit these
+*.pem
+*.key
+*.crt
+*.p12
+/config.json
+backups/
+*.bak
+*.sqlite
+*.sqlite3
+*.tar
+/media/
+.unified-social*

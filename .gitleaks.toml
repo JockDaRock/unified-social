@@ -1,0 +1,27 @@
+# Gitleaks config for Unified Social.
+# Extends the default rule set. The allowlist covers only documented, obviously fake
+# credentials used in tests. A real secret in those files would still be a problem;
+# do not put live keys in fixtures.
+title = "Unified Social"
+
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Documented fake test credentials (not real secrets)"
+regexTarget = "match"
+regexes = [
+  '''test-brightdata-key-not-real''',
+  '''test-youtube-client-secret''',
+  '''test-client-secret-not-real''',
+  '''test-tiktok-client-secret''',
+  '''test-meta-app-secret''',
+  '''usp_test_token_once''',
+  '''usd_test_device_token''',
+  '''test-app-secret''',
+  '''long-password-1''',
+  '''brand-new-password-1''',
+]
+paths = [
+  '''(^|/)docs/config\.example\.json$''',
+]

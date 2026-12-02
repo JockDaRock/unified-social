@@ -1,0 +1,4 @@
+# Keep LF in the repo and working tree on every OS (Prettier checks LF line endings).
+* text=auto eol=lf
+*.png binary
+*.jpg binary

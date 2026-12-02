@@ -1,0 +1,17 @@
+{
+  "name": "@unified-social/core",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "main": "src/index.js",
+  "exports": {
+    ".": "./src/index.js",
+    "./example-data": "./src/example-data.js",
+    "./permissions": "./src/permissions.js",
+    "./post-text": "./src/post-text.js"
+  },
+  "dependencies": {
+    "better-sqlite3": "^12.11.1"
+  },
+  "license": "MIT"
+}
