@@ -131,6 +131,12 @@ Contact the maintainer privately first.
 API facts, sources and open questions: [`docs/PLATFORM-NOTES.md`](docs/PLATFORM-NOTES.md).
 OpenAPI: [`docs/openapi.json`](docs/openapi.json), also served live at `/v1/openapi.json`.
 
+## Deploy on a public URL
+
+To run Unified Social on a server at `https://social.example.com` (Cloudflare Tunnel or a
+Caddy/nginx reverse proxy), follow [`docs/DEPLOY-PUBLIC-URL.md`](docs/DEPLOY-PUBLIC-URL.md).
+The server layout and cutover notes are in [`docs/SERVER.md`](docs/SERVER.md).
+
 ## Run it
 
 ```bash

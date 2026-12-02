@@ -1,5 +1,9 @@
 # Running Unified Social on a Linux server
 
+For a new server, start to finish, see [DEPLOY-PUBLIC-URL.md](DEPLOY-PUBLIC-URL.md). This page
+is the layout, standby switch, HTTPS notes, update commands, and the cutover runbook when a PC
+hands the schedule to the server.
+
 This is how to run Unified Social on a Linux host behind a public HTTPS hostname (for example
 a Cloudflare Tunnel at `https://social.example.com`), and how a local PC can hand the schedule
 over to that server.
