@@ -2,6 +2,29 @@ import { setMaxUpload } from "./lib/media.js";
 // Thin client for the local /v1 API. The UI never touches the DB directly, so a future
 // React Native app can reuse the same contract.
 
+function apiBaseUrl() {
+  const runtime = globalThis.__UNIFIED_SOCIAL_CONFIG__?.apiBaseUrl;
+  const raw = String(runtime ?? import.meta.env.VITE_API_BASE_URL ?? "")
+    .trim()
+    .replace(/\/+$/, "");
+  if (!raw) return "/v1";
+  let parsed;
+  try {
+    parsed = new URL(raw, globalThis.location?.origin ?? "http://127.0.0.1");
+  } catch {
+    throw new Error("Unified Social apiBaseUrl is not a valid URL");
+  }
+  if (!["http:", "https:"].includes(parsed.protocol) || parsed.username || parsed.password)
+    throw new Error("Unified Social apiBaseUrl must be an HTTP(S) URL without credentials");
+  if (parsed.search || parsed.hash)
+    throw new Error("Unified Social apiBaseUrl must not contain a query or fragment");
+  return raw;
+}
+
+const API_BASE_URL = apiBaseUrl();
+export const apiUrl = (path) => `${API_BASE_URL}${path}`;
+export const serviceUrl = apiUrl;
+
 const TOKEN_KEY = "unified-social.token";
 /** Network mode: a paired device's token (from POST /v1/pairing/claim), kept on that device. */
 export const DEVICE_TOKEN_KEY = "unified-social.device-token";
@@ -56,7 +79,7 @@ export const hasBearer = () =>
 /** The cookie session for this browser, or null (also stores its CSRF token). */
 export async function loadSession() {
   try {
-    const res = await fetch("/v1/auth/session", { credentials: "same-origin" });
+    const res = await fetch(apiUrl("/auth/session"), { credentials: "include" });
     if (!res.ok) return null;
     const s = await res.json();
     if (s.kind !== "session") return null;
@@ -107,9 +130,9 @@ const authHeaders = () => {
 export async function api(path, { method = "GET", body, file } = {}) {
   const { device, headers } = authHeaders();
   const csrf = !headers.authorization && method !== "GET" ? getCsrf() : null;
-  const res = await fetch(`/v1${path}`, {
+  const res = await fetch(apiUrl(path), {
     method,
-    credentials: "same-origin",
+    credentials: "include",
     headers: {
       ...headers,
       ...(csrf ? { "x-csrf-token": csrf } : {}),
@@ -163,10 +186,12 @@ export function mediaUrl(mediaId) {
     const { headers } = authHeaders();
     blobUrls.set(
       mediaId,
-      fetch(`/v1/media/${mediaId}/content`, { headers }).then(async (res) => {
-        if (!res.ok) throw new ApiError(res.status, {});
-        return URL.createObjectURL(await res.blob());
-      }),
+      fetch(apiUrl(`/media/${mediaId}/content`), { credentials: "include", headers }).then(
+        async (res) => {
+          if (!res.ok) throw new ApiError(res.status, {});
+          return URL.createObjectURL(await res.blob());
+        },
+      ),
     );
     blobUrls.get(mediaId).catch(() => blobUrls.delete(mediaId));
   }

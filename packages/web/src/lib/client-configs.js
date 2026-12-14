@@ -15,7 +15,7 @@ const slug = (s) =>
  *   baseUrl like https://192.168.1.40:4780 (no trailing slash)
  */
 export function clientConfigs({ baseUrl, workspaceName, key, caPath = MAC_CA_PATH }) {
-  const url = `${baseUrl}/mcp`;
+  const url = `${baseUrl}/v1/mcp`;
   const http = baseUrl.startsWith("http:");
   const k = key || "<AGENT_KEY>";
   const name = `unified-social-${slug(workspaceName)}`;

@@ -1,14 +1,14 @@
 import { useEffect, useState } from "react";
-import { setCsrf } from "../api.js";
+import { apiUrl, setCsrf } from "../api.js";
 import { Icon } from "../lib/icons.jsx";
 import { Notice } from "../ui/common.jsx";
 
 const ROLE_NAMES = { viewer: "Viewer", editor: "Editor", publisher: "Publisher", admin: "Admin" };
 
 async function post(path, body) {
-  const r = await fetch(`/v1${path}`, {
+  const r = await fetch(apiUrl(path), {
     method: "POST",
-    credentials: "same-origin",
+    credentials: "include",
     headers: { "content-type": "application/json" },
     body: JSON.stringify(body ?? {}),
   });
@@ -135,7 +135,7 @@ export function AcceptInvite({ code }) {
   const [f, setF] = useState({ username: "", displayName: "", password: "", again: "" });
   const [busy, setBusy] = useState(false);
   useEffect(() => {
-    fetch(`/v1/auth/invites/${encodeURIComponent(code)}`)
+    fetch(apiUrl(`/auth/invites/${encodeURIComponent(code)}`), { credentials: "include" })
       .then(async (r) => {
         const j = await r.json().catch(() => ({}));
         if (!r.ok) throw new Error(j.message ?? `HTTP ${r.status}`);

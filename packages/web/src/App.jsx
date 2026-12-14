@@ -1,6 +1,6 @@
 import { Component, useEffect, useState } from "react";
 import { EXAMPLE_ACCOUNTS } from "@unified-social/core/example-data";
-import { initToken, loadSession, signOut } from "./api.js";
+import { apiUrl, initToken, loadSession, signOut } from "./api.js";
 import { Icon } from "./lib/icons.jsx";
 import { AcceptInvite, SignIn } from "./pages/SignIn.jsx";
 import { MyTokens, UsersRoles } from "./pages/Users.jsx";
@@ -258,7 +258,7 @@ export default function App() {
     if (token) return;
     Promise.all([
       loadSession(),
-      fetch("/v1/health")
+      fetch(apiUrl("/health"), { credentials: "include" })
         .then((r) => r.json())
         .then((h) => h.via ?? "local")
         .catch(() => "local"),

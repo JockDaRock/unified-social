@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { api } from "../api.js";
+import { api, serviceUrl } from "../api.js";
 import { Icon } from "../lib/icons.jsx";
 import { fmtDateTime } from "../lib/format.js";
 import { useApp } from "../state/app.jsx";
@@ -826,7 +826,7 @@ export function MyTokens() {
       </Section>
       <Section icon="bot" title="Use it with MCP" testid="token-mcp">
         <div className="muted" style={{ fontSize: 12.5 }}>
-          Point your MCP client at <code>{window.location.origin}/mcp</code> with the header{" "}
+          Point your MCP client at <code>{serviceUrl("/mcp")}</code> with the header{" "}
           <code>Authorization: Bearer usp_…</code>. If your role can't do something, the tool
           answers with a clear message such as “Your role (Editor) can't approve posts.”
         </div>

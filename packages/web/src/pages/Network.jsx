@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { api, setDeviceToken } from "../api.js";
+import { api, apiUrl, setDeviceToken } from "../api.js";
 import { Icon } from "../lib/icons.jsx";
 import { clientConfigs, MAC_CA_PATH } from "../lib/client-configs.js";
 import { fmtDateTime } from "../lib/format.js";
@@ -18,7 +18,7 @@ export function PairDevice({ signInHref } = {}) {
     setBusy(true);
     setError(null);
     try {
-      const r = await fetch("/v1/pairing/claim", {
+      const r = await fetch(apiUrl("/pairing/claim"), {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ code: code.trim(), name: name.trim() }),
@@ -236,8 +236,8 @@ function Settings({ net, reload, remote }) {
       <div className="muted" style={{ fontSize: 12.5, marginBottom: 12, maxWidth: 720 }}>
         Off by default. When on, a second listener serves the web UI and MCP to devices on your
         local network (private addresses only). This PC keeps using{" "}
-        <code>{net.localMcpUrl.replace(/\/mcp$/, "")}</code>, and connecting accounts stays on this
-        PC.
+        <code>{net.localMcpUrl.replace(/\/v1\/mcp$/, "")}</code>, and connecting accounts stays on
+        this PC.
       </div>
       {remote && (
         <div style={{ marginBottom: 10 }}>
@@ -339,7 +339,7 @@ function Addresses({ net }) {
             <a
               className="btn sm"
               style={{ marginLeft: "auto" }}
-              href="/v1/network/cert.pem"
+              href={apiUrl("/network/cert.pem")}
               download="unified-social-local-ca.pem"
               data-testid="cert-download"
             >
@@ -535,7 +535,7 @@ function AgentKeys({ net }) {
     <>
       <Section icon="key" title="Agent keys (MCP)" testid="network-keys">
         <div className="muted" style={{ fontSize: 12, marginBottom: 8 }}>
-          HTTP MCP at <code>{net.mcpUrls[0] ?? `${baseUrl}/mcp`}</code> (and{" "}
+          HTTP MCP at <code>{net.mcpUrls[0] ?? `${baseUrl}/v1/mcp`}</code> (and{" "}
           <code>{net.localMcpUrl}</code> on this PC) uses the same per-workspace agent keys as{" "}
           <code>unified-social mcp</code>. A key works in its own workspace only, so add one MCP
           entry per workspace. Agents still only read, draft and propose.
@@ -706,9 +706,11 @@ function Internet({ remote }) {
   const [pubMedia, , reloadPubMedia] = useApi(remote ? null : "/media/public-links");
   const [busy, run] = useAction();
   const [url, setUrl] = useState(null);
+  const [uiUrl, setUiUrl] = useState(null);
   const [proxies, setProxies] = useState(null);
   if (remote || error || !inet) return null;
   const u = url ?? inet.publicUrl ?? "";
+  const ui = uiUrl ?? inet.uiUrl ?? "";
   const pr = proxies ?? (inet.trustedProxies ?? []).join(", ");
   const save = async (enabled) => {
     if (enabled) {
@@ -728,6 +730,7 @@ function Internet({ remote }) {
           body: {
             enabled,
             publicUrl: u.trim(),
+            uiUrl: ui.trim(),
             trustedProxies: pr
               .split(",")
               .map((x) => x.trim())
@@ -758,15 +761,25 @@ function Internet({ remote }) {
         Lets invited people sign in from anywhere through an HTTPS tunnel or reverse proxy (for
         example Cloudflare Tunnel or Caddy) pointed at <code>127.0.0.1:{inet.port}</code>.
       </div>
-      <div className="fields" style={{ gridTemplateColumns: "1.3fr 1fr" }}>
+      <div className="fields" style={{ gridTemplateColumns: "1fr 1fr" }}>
         <div>
-          <div className="flbl">Public URL</div>
+          <div className="flbl">Public API URL</div>
           <div className="fld">
             <input
               value={u}
-              placeholder="https://social.example.com"
+              placeholder="https://api.example.com/unified-social"
               onChange={(e) => setUrl(e.target.value)}
               data-testid="internet-url"
+            />
+          </div>
+        </div>
+        <div>
+          <div className="flbl">Separate UI URL (optional)</div>
+          <div className="fld">
+            <input
+              value={ui}
+              placeholder="https://www.example.com/unified-social"
+              onChange={(e) => setUiUrl(e.target.value)}
             />
           </div>
         </div>

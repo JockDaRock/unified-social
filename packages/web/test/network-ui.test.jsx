@@ -15,8 +15,8 @@ const NET = {
   status: "listening",
   error: null,
   urls: ["https://192.168.1.40:4780", "https://my-pc.local:4780"],
-  mcpUrls: ["https://192.168.1.40:4780/mcp", "https://my-pc.local:4780/mcp"],
-  localMcpUrl: "http://127.0.0.1:4777/mcp",
+  mcpUrls: ["https://192.168.1.40:4780/v1/mcp", "https://my-pc.local:4780/v1/mcp"],
+  localMcpUrl: "http://127.0.0.1:4777/v1/mcp",
   cert: {
     caFingerprint: "AA:BB:CC",
     serverFingerprint: "DD",
@@ -190,7 +190,7 @@ describe("client configs", () => {
       key: "K",
     });
     expect(c.claudeCode).toMatch(
-      /claude mcp add --transport http unified-social-client-b https:\/\/192\.168\.1\.40:4780\/mcp/,
+      /claude mcp add --transport http unified-social-client-b https:\/\/192\.168\.1\.40:4780\/v1\/mcp/,
     );
     expect(c.claudeCode).toMatch(/--header "Authorization: Bearer K"/);
     expect(c.claudeCode).toMatch(/NODE_EXTRA_CA_CERTS/);
@@ -198,7 +198,7 @@ describe("client configs", () => {
     expect(desk.args).toEqual([
       "-y",
       "mcp-remote@0.15.2",
-      "https://192.168.1.40:4780/mcp",
+      "https://192.168.1.40:4780/v1/mcp",
       "--header",
       "Authorization:${AUTH_HEADER}",
     ]);
@@ -207,7 +207,7 @@ describe("client configs", () => {
       NODE_EXTRA_CA_CERTS: expect.stringMatching(/\.pem$/),
     });
     expect(JSON.parse(c.cursorUrl).mcpServers["unified-social-client-b"]).toEqual({
-      url: "https://192.168.1.40:4780/mcp",
+      url: "https://192.168.1.40:4780/v1/mcp",
       headers: { Authorization: "Bearer K" },
     });
     const h = clientConfigs({ baseUrl: "http://192.168.1.40:4780" });
