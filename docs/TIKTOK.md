@@ -7,7 +7,7 @@ developer app. Tokens stay in the local vault on this computer.
 
 Register this **exact** Redirect URI on the Login Kit (Desktop) product:
 
-- `http://127.0.0.1:4777/oauth/tiktok/callback`
+- `http://127.0.0.1:4777/v1/oauth/tiktok/callback`
 
 Desktop Login Kit requires `http://127.0.0.1` with an explicit port and PKCE. Do not use
 `localhost` or a public HTTPS URL for this app.
@@ -17,7 +17,7 @@ Desktop Login Kit requires `http://127.0.0.1` with an explicit port and PKCE. Do
 1. Open [TikTok Developer apps](https://developers.tiktok.com/apps) and create an app you own.
 2. Add the **Login Kit** product.
    - Login platforms: **Desktop**.
-   - Redirect URI: `http://127.0.0.1:4777/oauth/tiktok/callback`.
+   - Redirect URI: `http://127.0.0.1:4777/v1/oauth/tiktok/callback`.
    - Request and justify these scopes:
      - `user.info.basic` — identify the user after login.
      - `user.info.profile` — show the @username in Unified Social.
@@ -51,7 +51,7 @@ Comments, comment replies and official business insights use the **TikTok Accoun
    Media, Get Business Comment, Manage Account Comment), upload a logo, and register this redirect
    URL **exactly**, including the trailing slash:
 
-   `https://social.example.com/oauth/tiktok_business/callback/`
+   `https://social.example.com/v1/oauth/tiktok_business/callback/`
 
    TikTok requires https, a trailing slash, and no port. Do not use the 127.0.0.1 Login Kit address.
 

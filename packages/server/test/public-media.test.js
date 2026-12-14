@@ -90,6 +90,7 @@ const viaTunnel = {
 const pubGet = (url, headers = {}, method = "GET") =>
   inet.inject({ method, url, headers: { ...viaTunnel, ...headers }, remoteAddress: "127.0.0.1" });
 const pathOf = (url) => new URL(url).pathname;
+const tokenOf = (url) => pathOf(url).split("/")[3];
 const links = () => ctx.db.prepare("SELECT * FROM public_media_links ORDER BY created_at").all();
 
 async function upload(bytes, mimeType, who = owner) {
@@ -121,10 +122,10 @@ describe("signed links: issue, verify, expire, revoke", () => {
     const m = await upload(jpegBytes(), "image/jpeg");
     const l = svc.publicMedia.issue(m.mediaId, { purpose: "test" });
     expect(l.url).toMatch(
-      /^https:\/\/social\.example\.com\/m\/[a-f0-9]{32}\.\d+\.[\w-]{43}\/image\.jpg$/,
+      /^https:\/\/social\.example\.com\/v1\/m\/[a-f0-9]{32}\.\d+\.[\w-]{43}\/image\.jpg$/,
     );
     expect(Date.parse(l.expiresAt) - clock.getTime()).toBe(360 * MIN);
-    const token = pathOf(l.url).split("/")[2];
+    const token = tokenOf(l.url);
     expect(svc.publicMedia.resolve(token).status).toBe(200);
     // Tampering with the expiry or signature is "not found".
     const [id, exp, sig] = token.split(".");
@@ -136,7 +137,7 @@ describe("signed links: issue, verify, expire, revoke", () => {
     expect(svc.publicMedia.resolve(token).status).toBe(410);
     // Revocation.
     const l2 = svc.publicMedia.issue(m.mediaId, { purpose: "test" });
-    const t2 = pathOf(l2.url).split("/")[2];
+    const t2 = tokenOf(l2.url);
     svc.publicMedia.revoke([l2.id]);
     expect(svc.publicMedia.resolve(t2).status).toBe(410);
   });
@@ -163,7 +164,7 @@ describe("signed links: issue, verify, expire, revoke", () => {
     expect(st).toMatchObject({ available: false, reason: "internet mode is off", baseUrl: null });
     ctx.config.internet.enabled = true;
     const on2 = (await inject(owner, "GET", "/v1/media/public-links")).json();
-    expect(on2).toMatchObject({ available: true, baseUrl: `${PUB}/m/`, ttlMinutes: 360 });
+    expect(on2).toMatchObject({ available: true, baseUrl: `${PUB}/v1/m/`, ttlMinutes: 360 });
   });
 });
 
@@ -202,17 +203,17 @@ describe("GET /m/... on the public listener", () => {
     const a = await upload(jpegBytes(), "image/jpeg");
     await upload(jpegBytes(30, 30), "image/jpeg");
     const l = svc.publicMedia.issue(a.mediaId, { purpose: "test" });
-    const token = pathOf(l.url).split("/")[2];
+    const token = tokenOf(l.url);
     for (const u of [
-      "/m/",
-      "/m/x",
-      `/m/${token}`,
-      `/m/${token}/a/b`,
-      `/m/${token}/..%2F..%2Fconfig.json`,
-      "/m/../v1/posts",
-      `/m/${token.slice(0, -1)}A/image.jpg`,
-      `/m/${a.mediaId}/image.jpg`,
-      "/m/%2e%2e/%2e%2e/etc/passwd",
+      "/v1/m/",
+      "/v1/m/x",
+      `/v1/m/${token}`,
+      `/v1/m/${token}/a/b`,
+      `/v1/m/${token}/..%2F..%2Fconfig.json`,
+      "/v1/m/../v1/posts",
+      `/v1/m/${token.slice(0, -1)}A/image.jpg`,
+      `/v1/m/${a.mediaId}/image.jpg`,
+      "/v1/m/%2e%2e/%2e%2e/etc/passwd",
     ]) {
       const r = await pubGet(u);
       expect([404, 401], u).toContain(r.statusCode);
@@ -271,7 +272,7 @@ describe("Instagram publishing uses public links minted at publish time", () => 
     // Nothing is minted at draft, approve or schedule time.
     expect(links()).toEqual([]);
     expect(JSON.stringify((await inject(owner, "GET", `/v1/posts/${p.id}`)).json())).not.toContain(
-      "/m/",
+      "/v1/m/",
     );
 
     const runner = createJobRunner({
@@ -285,14 +286,14 @@ describe("Instagram publishing uses public links minted at publish time", () => 
       onCreate: () => {
         // Instagram fetches the image while the container is created: the link works then.
         const url = create._body ? new URLSearchParams(create._body).get("image_url") : null;
-        seenDuringCreate = url && svc.publicMedia.resolve(pathOf(url).split("/")[2]).status;
+        seenDuringCreate = url && svc.publicMedia.resolve(tokenOf(url)).status;
       },
     });
     on(mock, A, "POST", "/2/tweets", 201, { data: { id: "1002" } });
     clock = new Date(at.getTime() + 1000);
     expect((await runner.runOnce()).ran).toBe(2);
     const imageUrl = create[0].body.image_url;
-    expect(imageUrl.startsWith(`${PUB}/m/`)).toBe(true);
+    expect(imageUrl.startsWith(`${PUB}/v1/m/`)).toBe(true);
     expect(seenDuringCreate).toBe(200);
     const [row] = links();
     expect(row.created_at).toBe(clock.toISOString());
@@ -363,7 +364,7 @@ describe("Instagram publishing uses public links minted at publish time", () => 
     const create = mockIgPublish({
       onCreate: () => {
         const url = new URLSearchParams(create._body).get("image_url");
-        const r = svc.publicMedia.resolve(pathOf(url).split("/")[2]);
+        const r = svc.publicMedia.resolve(tokenOf(url));
         served = { mime: r.mime, head: fs.readFileSync(r.file).subarray(0, 3) };
       },
     });
@@ -496,7 +497,7 @@ describe("Instagram publishing uses public links minted at publish time", () => 
     const r2 = svc.publicMedia.prepareInstagram([{ type: "video", mediaId: vid, path: "/x" }], {
       connector: "instagram_login",
     });
-    expect(r2.media[0].url.startsWith(`${PUB}/m/`)).toBe(true);
+    expect(r2.media[0].url.startsWith(`${PUB}/v1/m/`)).toBe(true);
     expect(r2.media[0].path).toBeUndefined();
     expect(r2.linkIds).toHaveLength(1);
   });

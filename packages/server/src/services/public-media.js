@@ -11,7 +11,7 @@ import { MEDIA_TYPES } from "./media.js";
  * download media by URL (Instagram's image_url / video_url) can fetch an uploaded image or video
  * from this installation's public address.
  *
- *  - URL: <internet publicUrl>/m/<linkId>.<expiresUnix>.<hmac>/<image.jpg|video.mp4>
+ *  - URL: <internet public API base>/m/<linkId>.<expiresUnix>.<hmac>/<image.jpg|video.mp4>
  *    The HMAC (SHA-256, secret kept in the vault) covers link id, media id, rendition and expiry;
  *    the link row adds revocation and access logging. The file name is cosmetic.
  *  - Served only by the internet-mode listener (GET/HEAD /m/...), unauthenticated, with Range
@@ -26,7 +26,8 @@ import { MEDIA_TYPES } from "./media.js";
  *    mints new ones.
  *  - PNG images are converted to JPEG (Instagram accepts JPEG only) into <media dir>/public/.
  */
-export const PUBLIC_MEDIA_PREFIX = "/m/";
+export const PUBLIC_MEDIA_PREFIX = "/v1/m/";
+const PUBLIC_MEDIA_URL_PATH = "/m/";
 const SECRET_ID = "public_media_links.hmac";
 const MIN = 60_000;
 export const PUBLIC_LINK_DEFAULTS = Object.freeze({
@@ -117,7 +118,7 @@ export function createPublicMediaService({
     return {
       available: reason === null,
       reason,
-      baseUrl: reason === null ? `${publicOrigin()}${PUBLIC_MEDIA_PREFIX}` : null,
+      baseUrl: reason === null ? `${publicOrigin()}${PUBLIC_MEDIA_URL_PATH}` : null,
       listener: internetState?.()?.status ?? "off",
       activeLinks: active,
       ...s,
@@ -251,7 +252,7 @@ export function createPublicMediaService({
     });
     return {
       id,
-      url: `${publicOrigin()}${PUBLIC_MEDIA_PREFIX}${token}/${name}`,
+      url: `${publicOrigin()}${PUBLIC_MEDIA_URL_PATH}${token}/${name}`,
       expiresAt: new Date(exp * 1000).toISOString(),
     };
   }

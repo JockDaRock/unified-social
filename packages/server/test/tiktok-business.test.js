@@ -88,13 +88,13 @@ async function saveBusinessApp() {
 describe("TikTok Accounts API setup and OAuth", () => {
   it("shows the public https redirect with a trailing slash as the URI to register", async () => {
     const ttb = (await inject(owner, "GET", "/v1/setup/platforms/tiktok_business")).json();
-    expect(ttb.app.redirectUri).toBe(`${PUB}/oauth/tiktok_business/callback/`);
+    expect(ttb.app.redirectUri).toBe(`${PUB}/v1/oauth/tiktok_business/callback/`);
     expect(ttb.publicOnly).toBe(true);
     expect(ttb.redirectTrailingSlash).toBe(true);
     expect(ttb.guide.docs.join(" ")).toContain("business-api.tiktok.com");
     const tt = (await inject(owner, "GET", "/v1/setup/platforms/tiktok")).json();
     expect(tt.publicRedirectUri).toBeNull();
-    expect(tt.app.redirectUri).toBe("http://127.0.0.1:4777/oauth/tiktok/callback");
+    expect(tt.app.redirectUri).toBe("http://127.0.0.1:4777/v1/oauth/tiktok/callback");
   });
 
   it("starts OAuth on the public address, accepts a trailing-slash callback with auth_code, and links to the existing TikTok account", async () => {
@@ -102,10 +102,10 @@ describe("TikTok Accounts API setup and OAuth", () => {
     const s = await ownerSession();
     const start = await remote("POST", "/v1/oauth/tiktok_business/start", s);
     expect(start.statusCode).toBe(200);
-    expect(start.json().redirectUri).toBe(`${PUB}/oauth/tiktok_business/callback/`);
+    expect(start.json().redirectUri).toBe(`${PUB}/v1/oauth/tiktok_business/callback/`);
     const au = new URL(start.json().authorizeUrl);
     expect(au.searchParams.get("client_id")).toBe("bizappid");
-    expect(au.searchParams.get("redirect_uri")).toBe(`${PUB}/oauth/tiktok_business/callback/`);
+    expect(au.searchParams.get("redirect_uri")).toBe(`${PUB}/v1/oauth/tiktok_business/callback/`);
     expect(au.searchParams.get("state")).toBeTruthy();
 
     const tok = on(mock, BIZ, "POST", "/open_api/v1.3/tt_user/oauth2/token/", 200, {
@@ -125,13 +125,13 @@ describe("TikTok Accounts API setup and OAuth", () => {
 
     const cb = await remote(
       "GET",
-      `/oauth/tiktok_business/callback/?state=${au.searchParams.get("state")}&auth_code=CODE`,
+      `/v1/oauth/tiktok_business/callback/?state=${au.searchParams.get("state")}&auth_code=CODE`,
     );
     expect(cb.statusCode).toBe(302);
     expect(cb.headers.location).toMatch(new RegExp(`^${PUB}/#/setup/tiktok_business\\?discovery=`));
     expect(tok[0].body.auth_code).toBe("CODE");
     expect(tok[0].body.client_id).toBe("bizappid");
-    expect(tok[0].body.redirect_uri).toBe(`${PUB}/oauth/tiktok_business/callback/`);
+    expect(tok[0].body.redirect_uri).toBe(`${PUB}/v1/oauth/tiktok_business/callback/`);
 
     const did = new URLSearchParams(cb.headers.location.split("?")[1]).get("discovery");
     const disc = (await inject(owner, "GET", `/v1/oauth/discoveries/${did}`)).json();
@@ -164,7 +164,7 @@ describe("TikTok Accounts API setup and OAuth", () => {
     const start = await inject(owner, "POST", "/v1/oauth/tiktok_business/start");
     // local start is allowed only because it switches to the public redirect when internet mode is on
     expect(start.statusCode).toBe(200);
-    expect(start.json().redirectUri).toBe(`${PUB}/oauth/tiktok_business/callback/`);
+    expect(start.json().redirectUri).toBe(`${PUB}/v1/oauth/tiktok_business/callback/`);
   });
 });
 

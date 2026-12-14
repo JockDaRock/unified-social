@@ -116,7 +116,7 @@ async function runOAuth() {
     .intercept({ path: "/token", method: "POST", body: (b) => ((tokenBody = parseBody(b)), true) })
     .reply(200, { access_token: "AT1", refresh_token: "RT1", expires_in: 7200 });
   const cb = await app.inject({
-    url: `/oauth/x/callback?state=${state}&code=CODE1`,
+    url: `/v1/oauth/x/callback?state=${state}&code=CODE1`,
     headers: { host },
   });
   return { start, state, cb, tokenBody: () => tokenBody };
@@ -135,7 +135,7 @@ describe("setup wizard API", () => {
     expect(res.json()).toMatchObject({
       configured: true,
       hasSecret: true,
-      redirectUri: "http://127.0.0.1:4777/oauth/x/callback",
+      redirectUri: "http://127.0.0.1:4777/v1/oauth/x/callback",
     });
     expect(res.body).not.toContain("test-client-secret");
     const row = ctx.db.prepare("SELECT * FROM developer_apps").get();
@@ -173,7 +173,7 @@ describe("setup wizard API", () => {
 
   it("runs OAuth via the local callback, then lets the user pick accounts", async () => {
     const { start, cb, tokenBody } = await runOAuth();
-    expect(start.redirectUri).toBe("http://127.0.0.1:4777/oauth/x/callback");
+    expect(start.redirectUri).toBe("http://127.0.0.1:4777/v1/oauth/x/callback");
     expect(cb.statusCode).toBe(302);
     expect(cb.headers.location).toMatch(/^http:\/\/127\.0\.0\.1:4777\/#\/setup\/x\?discovery=/);
     expect(tokenBody()).toMatchObject({ code: "CODE1", redirect_uri: start.redirectUri });
@@ -217,12 +217,12 @@ describe("setup wizard API", () => {
   it("rejects unknown, reused and denied OAuth states", async () => {
     const { state } = await runOAuth();
     const reused = await app.inject({
-      url: `/oauth/x/callback?state=${state}&code=CODE2`,
+      url: `/v1/oauth/x/callback?state=${state}&code=CODE2`,
       headers: { host },
     });
     expect(reused.headers.location).toContain("error=");
     const forged = await app.inject({
-      url: `/oauth/x/callback?state=nope&code=x`,
+      url: `/v1/oauth/x/callback?state=nope&code=x`,
       headers: { host },
     });
     expect(decodeURIComponent(forged.headers.location)).toContain(
@@ -233,7 +233,7 @@ describe("setup wizard API", () => {
     ).json();
     const st = new URL(start.authorizeUrl).searchParams.get("state");
     const denied = await app.inject({
-      url: `/oauth/x/callback?state=${st}&error=access_denied`,
+      url: `/v1/oauth/x/callback?state=${st}&error=access_denied`,
       headers: { host },
     });
     expect(decodeURIComponent(denied.headers.location)).toContain("not granted");

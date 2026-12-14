@@ -153,8 +153,10 @@ export function createConnectionsService({
       spend: spendFor(id, null),
     });
     const saved = saveDiscovery(id, result, st.workspace_id);
-    if (statePublic && saved.redirectTo.startsWith(baseUrl()))
-      saved.redirectTo = publicOrigin() + saved.redirectTo.slice(baseUrl().length);
+    if (statePublic && saved.redirectTo.startsWith(baseUrl())) {
+      const uiUrl = config.internet?.uiUrl || new URL(config.internet.publicUrl).origin;
+      saved.redirectTo = `${uiUrl}${saved.redirectTo.slice(baseUrl().length)}`;
+    }
     return saved;
   }
 

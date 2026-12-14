@@ -116,7 +116,7 @@ const mediaItem = z.object({
     .string()
     .optional()
     .describe(
-      "Local file path. Only when this MCP server runs on the same PC as Unified Social (stdio): the file is read and uploaded for you. Over HTTP MCP (/mcp, e.g. from a Mac) paths are refused: call upload_media first and pass mediaId.",
+      "Local file path. Only when this MCP server runs on the same PC as Unified Social (stdio): the file is read and uploaded for you. Over HTTP MCP (/v1/mcp, e.g. from a Mac) paths are refused: call upload_media first and pass mediaId.",
     ),
   altText: z.string().optional(),
 });
@@ -1032,7 +1032,7 @@ export async function runStdio(opts) {
 }
 
 /**
- * Answer one Streamable HTTP request (POST /mcp) in stateless mode: a fresh server and transport
+ * Answer one Streamable HTTP request (POST /v1/mcp) in stateless mode: a fresh server and transport
  * per request, JSON responses (no SSE stream), no session ids. The tools are the same as over
  * stdio and call the API with the caller's own workspace agent key, so the server-side guardrails
  * (read + draft only, one workspace) are identical. The caller (the Unified Social server) has

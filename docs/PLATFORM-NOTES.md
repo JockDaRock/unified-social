@@ -33,7 +33,7 @@ Changelog: https://developers.facebook.com/docs/graph-api/changelog
 ### UNVERIFIED / assumptions
 
 - **Local redirect URI.** I couldn't confirm from a docs page whether Meta accepts
-  `http://localhost:4777/oauth/meta/callback` (the default) or `http://127.0.0.1:...` for your
+  `http://localhost:4777/v1/oauth/meta/callback` (the default) or `http://127.0.0.1:...` for your
   app. Meta's dashboard has said that localhost redirects are allowed automatically in Development
   mode. If neither works, use the **Paste a token** fallback (Graph API Explorer).
 - **App-creation UI labels** ("Business" app type, use-case names, "Configurations"). Meta changes
@@ -166,7 +166,7 @@ Connector `instagram_login` (`packages/providers/src/instagram-login/`). Account
 
 - **https redirect required.** Meta's docs don't state it plainly; developer reports say the
   Business login settings reject `http://` redirect URLs. The app therefore registers
-  `https://localhost:<port+1>/oauth/instagram_login/callback`, served by a local https listener
+  `https://localhost:<port+1>/v1/oauth/instagram_login/callback`, served by a local https listener
   with a self-signed certificate (`packages/server/src/local-tls.js`), with a "paste the redirected
   URL" fallback. Whether Meta accepts `localhost` here is also unconfirmed.
 - **`appsecret_proof` on graph.instagram.com.** Not documented for Instagram Login, so it is not
@@ -462,7 +462,7 @@ Bright Data collects public pages, but each platform's own terms still apply to 
 
 ## TikTok (Desktop Login Kit + inbox upload, checked 2026-11-15)
 
-Your own TikTok developer app. Redirect (exact): `http://127.0.0.1:4777/oauth/tiktok/callback`.
+Your own TikTok developer app. Redirect (exact): `http://127.0.0.1:4777/v1/oauth/tiktok/callback`.
 Desktop Login Kit requires 127.0.0.1 with a port and PKCE. Publishing uses the unaudited Content
 Posting **inbox** path (`FILE_UPLOAD`); Direct Post is not in this build. Business Accounts API
 comments/insights use a separate TikTok Accounts API app (`tiktok_business` connector) on business-api.tiktok.com. See `docs/TIKTOK.md`.
@@ -470,8 +470,8 @@ comments/insights use a separate TikTok Accounts API app (`tiktok_business` conn
 ## YouTube (Data API v3 + Analytics API, checked 2026-11-15)
 
 Your own Google Cloud OAuth client. Redirect:
-`http://127.0.0.1:4777/oauth/youtube/callback` (optional alias
-`http://localhost:4777/oauth/youtube/callback`). Designed for a **published, verified** consent
+`http://127.0.0.1:4777/v1/oauth/youtube/callback` (optional alias
+`http://localhost:4777/v1/oauth/youtube/callback`). Designed for a **published, verified** consent
 screen; Testing refresh tokens expire in 7 days.
 
 ### Verified

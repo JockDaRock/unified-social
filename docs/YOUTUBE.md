@@ -9,8 +9,8 @@ verified** consent screen — do not leave it in Testing. Testing refresh tokens
 Register these **Authorized redirect URIs** on the OAuth client (required for a Web application
 client; Desktop clients also accept the loopback redirect):
 
-- `http://127.0.0.1:4777/oauth/youtube/callback` (the default Unified Social uses)
-- `http://localhost:4777/oauth/youtube/callback` (optional alias if you switch the redirect host)
+- `http://127.0.0.1:4777/v1/oauth/youtube/callback` (the default Unified Social uses)
+- `http://localhost:4777/v1/oauth/youtube/callback` (optional alias if you switch the redirect host)
 
 Do not use a public HTTPS URL. The callback is served only on this computer’s loopback port
 (default 4777).

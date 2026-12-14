@@ -36,7 +36,7 @@ async function oauth(connector, tokenBody, mockRest) {
   const tok = on(mock, W, "POST", "/oauth/v2/accessToken", 200, tokenBody);
   mockRest();
   const cb = await app.inject({
-    url: `/oauth/${connector}/callback?code=AQT1&state=${au.searchParams.get("state")}`,
+    url: `/v1/oauth/${connector}/callback?code=AQT1&state=${au.searchParams.get("state")}`,
     headers: { host },
   });
   expect(cb.statusCode).toBe(302);
@@ -117,7 +117,7 @@ describe("LinkedIn setup and connection (mocked HTTP)", () => {
         extra: { scopes: "w_organization_social rw_organization_admin" },
       })
     ).json();
-    expect(saved.redirectUri).toBe("http://localhost:4777/oauth/linkedin_cma/callback");
+    expect(saved.redirectUri).toBe("http://localhost:4777/v1/oauth/linkedin_cma/callback");
     expect(saved.hasSecret).toBe(true);
     expect(JSON.stringify(saved)).not.toContain("CMASECRET");
     const cma = (await inject("GET", "/v1/setup/platforms/linkedin_cma")).json();
@@ -137,7 +137,7 @@ describe("LinkedIn setup and connection (mocked HTTP)", () => {
     const { au, tok, account } = await connectPersonal({ expiresIn: 3 * 86400 });
     expect(au.searchParams.get("scope")).toBe("openid profile w_member_social");
     expect(au.searchParams.get("redirect_uri")).toBe(
-      "http://localhost:4777/oauth/linkedin/callback",
+      "http://localhost:4777/v1/oauth/linkedin/callback",
     );
     expect(tok[0].body).toMatchObject({
       grant_type: "authorization_code",

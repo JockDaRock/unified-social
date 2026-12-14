@@ -284,7 +284,7 @@ describe("LAN listener (network mode)", () => {
     for (const [m, u, p] of [
       ["POST", "/v1/oauth/x/start"],
       ["GET", "/v1/oauth/redirect-url"],
-      ["GET", "/oauth/x/callback?code=1&state=2"],
+      ["GET", "/v1/oauth/x/callback?code=1&state=2"],
       ["PUT", "/v1/network", { enabled: false }],
       ["POST", "/v1/network/pairing-codes"],
       ["DELETE", `/v1/network/devices/${other.id}`],
@@ -382,21 +382,25 @@ describe("LAN listener (network mode)", () => {
       accept: "application/json, text/event-stream",
       "content-type": "application/json",
     };
-    const none = await injectLan("POST", "/mcp", { headers: accept, payload: init });
+    const none = await injectLan("POST", "/v1/mcp", { headers: accept, payload: init });
     expect(none.statusCode).toBe(401);
     expect(none.json().error.message).toMatch(/agent key/);
-    const own = await injectLan("POST", "/mcp", {
+    const own = await injectLan("POST", "/v1/mcp", {
       headers: { ...accept, ...bearer(ctx.config.apiToken) },
       payload: init,
     });
     expect(own.statusCode).toBe(403);
     const { token } = await pair();
     expect(
-      (await injectLan("POST", "/mcp", { headers: { ...accept, ...bearer(token) }, payload: init }))
-        .statusCode,
+      (
+        await injectLan("POST", "/v1/mcp", {
+          headers: { ...accept, ...bearer(token) },
+          payload: init,
+        })
+      ).statusCode,
     ).toBe(403);
-    expect((await injectLan("GET", "/mcp")).statusCode).toBe(405);
-    const ok = await injectLan("POST", "/mcp", {
+    expect((await injectLan("GET", "/v1/mcp")).statusCode).toBe(405);
+    const ok = await injectLan("POST", "/v1/mcp", {
       headers: { ...accept, ...bearer(ctx.config.agentToken) },
       payload: init,
     });
@@ -472,7 +476,7 @@ describe("network mode end to end (real listeners)", () => {
     ).json();
     client = new Client({ name: "test", version: "1" });
     await client.connect(
-      new StreamableHTTPClientTransport(new URL(`http://127.0.0.1:${port}/mcp`), {
+      new StreamableHTTPClientTransport(new URL(`http://127.0.0.1:${port}/v1/mcp`), {
         requestInit: { headers: bearer(ctx.config.agentToken) },
       }),
     );

@@ -92,16 +92,27 @@ describe("standby mode", () => {
 });
 
 describe("UNIFIED_SOCIAL_INTERNET_URL", () => {
-  it("turns internet mode on in memory with the public origin", () => {
+  it("turns internet mode on in memory with split-deployment settings", () => {
     const cfg = { internet: { enabled: false, port: 4781, trustedProxies: ["127.0.0.1"] } };
     expect(
-      applyInternetEnv(cfg, { UNIFIED_SOCIAL_INTERNET_URL: "https://social.example.com/" }),
-    ).toBe("https://social.example.com");
+      applyInternetEnv(cfg, {
+        UNIFIED_SOCIAL_INTERNET_URL: "https://social.example.com/unified-social/",
+        UNIFIED_SOCIAL_UI_URL: "https://www.example.com/analytics/unified-social/",
+        UNIFIED_SOCIAL_INTERNET_BIND_HOST: "0.0.0.0",
+        UNIFIED_SOCIAL_TRUST_GATEWAY_HTTP: "true",
+        UNIFIED_SOCIAL_TRUST_GATEWAY_HOST: "true",
+        UNIFIED_SOCIAL_TRUSTED_PROXIES: "10.0.0.0/8, 127.0.0.1",
+      }),
+    ).toBe("https://social.example.com/unified-social");
     expect(cfg.internet).toEqual({
       enabled: true,
       port: 4781,
-      publicUrl: "https://social.example.com",
-      trustedProxies: ["127.0.0.1"],
+      bindHost: "0.0.0.0",
+      publicUrl: "https://social.example.com/unified-social",
+      uiUrl: "https://www.example.com/analytics/unified-social",
+      trustGatewayHttp: true,
+      trustGatewayHost: true,
+      trustedProxies: ["10.0.0.0/8", "127.0.0.1"],
     });
   });
   it("does nothing when unset and refuses http", () => {

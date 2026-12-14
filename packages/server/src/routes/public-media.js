@@ -2,12 +2,12 @@ import fs from "node:fs";
 import { PUBLIC_MEDIA_PREFIX } from "../services/public-media.js";
 
 /**
- * GET/HEAD /m/<token>/<name>: the public media link endpoint (services/public-media.js).
+ * GET/HEAD /v1/m/<token>/<name>: the public media link endpoint (services/public-media.js).
  *
  * Registered on every listener but only the internet-mode listener serves files; elsewhere it is
- * a plain 404 (Instagram can only reach the public address anyway). Not under /v1, so the API's
- * auth hook doesn't apply: the signed, expiring, revocable token IS the authorization, and it
- * names exactly one stored file. No listing, no other paths, no query parameters honoured.
+ * a plain 404 (Instagram can only reach the public address anyway). The API hook explicitly leaves
+ * authorization to the signed, expiring, revocable token, which names exactly one stored file. No
+ * listing, no other paths, no query parameters honoured.
  */
 export function publicMediaRoutes(app, { svc, mode }) {
   const pm = svc.publicMedia;

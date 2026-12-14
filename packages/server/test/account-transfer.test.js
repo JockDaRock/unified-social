@@ -288,7 +288,7 @@ describe("duplicate an account to another workspace", () => {
     });
     on(mock, A, "GET", "/2/users/me", 200, { data: { id: "42", name: "Alex", username: "alex" } });
     const cb = await app.inject({
-      url: `/oauth/x/callback?state=${state}&code=C`,
+      url: `/v1/oauth/x/callback?state=${state}&code=C`,
       headers: { host },
     });
     const did = new URLSearchParams(cb.headers.location.split("?")[1]).get("discovery");

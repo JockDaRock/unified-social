@@ -15,6 +15,9 @@ export function createInternetService({ config, audit, persistConfig }) {
     port: 4781,
     bindHost: "127.0.0.1",
     publicUrl: "",
+    uiUrl: "",
+    trustGatewayHttp: false,
+    trustGatewayHost: false,
     trustedProxies: ["127.0.0.1", "::1"],
     tlsCertFile: null,
     tlsKeyFile: null,
@@ -32,12 +35,23 @@ export function createInternetService({ config, audit, persistConfig }) {
       out.push("Set the public URL, for example https://social.example.com.");
     }
     if (u && u.protocol !== "https:") out.push("The public URL must start with https://.");
-    if (u && (u.pathname !== "/" || u.search || u.hash))
-      out.push("The public URL must be the site root (no path).");
+    if (u && (u.username || u.password || u.search || u.hash))
+      out.push("The public URL must not contain credentials, a query, or a fragment.");
+    if (c.uiUrl) {
+      let ui = null;
+      try {
+        ui = new URL(c.uiUrl);
+      } catch {
+        out.push("The UI URL is not a valid URL.");
+      }
+      if (ui && ui.protocol !== "https:") out.push("The UI URL must start with https://.");
+      if (ui && (ui.username || ui.password || ui.search || ui.hash))
+        out.push("The UI URL must not contain credentials, a query, or a fragment.");
+    }
     const direct = c.tlsCertFile || c.tlsKeyFile;
     if (direct && !(c.tlsCertFile && c.tlsKeyFile))
       out.push("Direct HTTPS needs both a certificate file and a key file.");
-    if (!direct && !(c.trustedProxies ?? []).length)
+    if (!direct && !c.trustGatewayHttp && !(c.trustedProxies ?? []).length)
       out.push(
         "Without certificate files, list the reverse proxy / tunnel address in trustedProxies so its X-Forwarded-Proto: https is trusted.",
       );
@@ -76,6 +90,16 @@ export function createInternetService({ config, audit, persistConfig }) {
               "Agent keys are accepted over the internet. Prefer personal tokens: they can be narrowed, expire and show when they were last used.",
             ]
           : []),
+        ...(c.trustGatewayHttp
+          ? [
+              "Trusted gateway HTTP is enabled. The internet listener must be reachable only from your HTTPS-terminating gateway and cluster probes.",
+            ]
+          : []),
+        ...(c.trustGatewayHost
+          ? [
+              "Trusted gateway Host rewriting is enabled. Only your gateway and cluster probes may reach the internet listener.",
+            ]
+          : []),
         ...(c.bindHost !== "127.0.0.1" && c.bindHost !== "::1" && !c.tlsCertFile
           ? [
               "The internet listener is bound beyond loopback without its own certificate; only your proxy should reach it. Bind it to 127.0.0.1 when the tunnel runs on this PC.",
@@ -90,6 +114,7 @@ export function createInternetService({ config, audit, persistConfig }) {
     if (body.trustedProxies)
       next.trustedProxies = body.trustedProxies.map((s) => String(s).trim()).filter(Boolean);
     if (next.publicUrl) next.publicUrl = String(next.publicUrl).trim().replace(/\/+$/, "");
+    if (next.uiUrl) next.uiUrl = String(next.uiUrl).trim().replace(/\/+$/, "");
     if (next.enabled) {
       const bad = problems(next);
       if (bad.length) throw badRequest(bad.join(" "), { problems: bad });
@@ -109,6 +134,9 @@ export function createInternetService({ config, audit, persistConfig }) {
       detail: {
         enabled: next.enabled,
         publicUrl: next.publicUrl,
+        uiUrl: next.uiUrl,
+        trustGatewayHttp: next.trustGatewayHttp,
+        trustGatewayHost: next.trustGatewayHost,
         port: next.port,
         https: next.tlsCertFile ? "direct" : "proxy",
       },

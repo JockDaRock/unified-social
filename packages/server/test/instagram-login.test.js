@@ -57,7 +57,7 @@ async function login(opts) {
   const state = new URL(start.authorizeUrl).searchParams.get("state");
   mockLogin(opts);
   const cb = await app.inject({
-    url: `/oauth/instagram_login/callback?code=AQD1%23_&state=${state}`,
+    url: `/v1/oauth/instagram_login/callback?code=AQD1%23_&state=${state}`,
     headers: { host },
   });
   expect(cb.statusCode).toBe(302);
@@ -79,7 +79,7 @@ function seedMetaIg(externalId, handle) {
 describe("Instagram Login: wizard and connection (mocked HTTP)", () => {
   it("shows the https redirect URI, the account-type note and the paste fallback", async () => {
     const view = await saveApp();
-    expect(view.redirectUri).toBe("https://localhost:4778/oauth/instagram_login/callback");
+    expect(view.redirectUri).toBe("https://localhost:4778/v1/oauth/instagram_login/callback");
     const p = (await inject("GET", "/v1/setup/platforms/instagram_login")).json();
     expect(p).toMatchObject({
       name: "Instagram (Instagram Login)",
@@ -112,7 +112,7 @@ describe("Instagram Login: wizard and connection (mocked HTTP)", () => {
     const { did, start } = await login();
     const u = new URL(start.authorizeUrl);
     expect(u.searchParams.get("redirect_uri")).toBe(
-      "https://localhost:4778/oauth/instagram_login/callback",
+      "https://localhost:4778/v1/oauth/instagram_login/callback",
     );
     const disc = (await inject("GET", `/v1/oauth/discoveries/${did}`)).json();
     expect(disc.accounts).toHaveLength(1);
@@ -149,13 +149,13 @@ describe("Instagram Login: wizard and connection (mocked HTTP)", () => {
     expect(wrong.statusCode).toBe(400);
     mockLogin();
     const ok = await inject("POST", "/v1/oauth/instagram_login/redirect-url", {
-      url: `https://localhost:4778/oauth/instagram_login/callback?code=AQD1&state=${state}#_`,
+      url: `https://localhost:4778/v1/oauth/instagram_login/callback?code=AQD1&state=${state}#_`,
     });
     expect(ok.statusCode).toBe(200);
     expect(ok.json().discoveryId).toMatch(/[0-9a-f-]{36}/);
     // The state was consumed: pasting again fails.
     const again = await inject("POST", "/v1/oauth/instagram_login/redirect-url", {
-      url: `https://localhost:4778/oauth/instagram_login/callback?code=AQD1&state=${state}`,
+      url: `https://localhost:4778/v1/oauth/instagram_login/callback?code=AQD1&state=${state}`,
     });
     expect(again.statusCode).toBe(400);
   });
@@ -309,7 +309,7 @@ describe("local https listener for the redirect", () => {
     const l = await startHttpsRedirectListener({
       port: 0,
       targetPort: 4777,
-      paths: ["/oauth/instagram_login/callback"],
+      paths: ["/v1/oauth/instagram_login/callback"],
       tls,
       logger: { info() {} },
     });
@@ -333,13 +333,15 @@ describe("local https listener for the redirect", () => {
           .on("error", reject);
       });
     try {
-      const ok = await get("/oauth/instagram_login/callback?code=A%23_&state=S");
+      const ok = await get("/v1/oauth/instagram_login/callback?code=A%23_&state=S");
       expect(ok.statusCode).toBe(302);
       expect(ok.headers.location).toBe(
-        "http://127.0.0.1:4777/oauth/instagram_login/callback?code=A%23_&state=S",
+        "http://127.0.0.1:4777/v1/oauth/instagram_login/callback?code=A%23_&state=S",
       );
       expect((await get("/v1/health")).statusCode).toBe(404);
-      expect((await get("/oauth/instagram_login/callback", "evil.example")).statusCode).toBe(404);
+      expect((await get("/v1/oauth/instagram_login/callback", "evil.example")).statusCode).toBe(
+        404,
+      );
     } finally {
       await l.close();
     }
@@ -357,7 +359,7 @@ describe("local https listener for the redirect", () => {
             {
               host: "127.0.0.1",
               port: port + 1,
-              path: "/oauth/instagram_login/callback?code=A&state=S",
+              path: "/v1/oauth/instagram_login/callback?code=A&state=S",
               rejectUnauthorized: false,
             },
             (r) => {
@@ -368,7 +370,7 @@ describe("local https listener for the redirect", () => {
           .on("error", reject);
       });
       expect(res.headers.location).toBe(
-        `http://127.0.0.1:${port}/oauth/instagram_login/callback?code=A&state=S`,
+        `http://127.0.0.1:${port}/v1/oauth/instagram_login/callback?code=A&state=S`,
       );
     } finally {
       await live.close();

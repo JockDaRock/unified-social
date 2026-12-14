@@ -54,7 +54,9 @@ describe("TikTok OAuth and inbox publish", () => {
   it("starts a 127.0.0.1 Desktop Login Kit flow with PKCE", async () => {
     const start = (await inject(owner, "POST", "/v1/oauth/tiktok/start")).json();
     const au = new URL(start.authorizeUrl);
-    expect(au.searchParams.get("redirect_uri")).toBe("http://127.0.0.1:4777/oauth/tiktok/callback");
+    expect(au.searchParams.get("redirect_uri")).toBe(
+      "http://127.0.0.1:4777/v1/oauth/tiktok/callback",
+    );
     expect(au.searchParams.get("code_challenge_method")).toBe("S256");
     expect(au.searchParams.get("client_key")).toBe("aw12345678");
     on(mock, OAUTH, "POST", "/v2/oauth/token/", 200, {
@@ -68,7 +70,7 @@ describe("TikTok OAuth and inbox publish", () => {
       data: { user: { open_id: "openid2", display_name: "Alex", username: "alextt" } },
     });
     const cb = await app.inject({
-      url: `/oauth/tiktok/callback?code=CODE&state=${au.searchParams.get("state")}`,
+      url: `/v1/oauth/tiktok/callback?code=CODE&state=${au.searchParams.get("state")}`,
       headers: { host },
     });
     expect(cb.statusCode).toBe(302);

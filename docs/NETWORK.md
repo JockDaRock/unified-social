@@ -34,7 +34,7 @@ Network mode is ON (--lan). Other devices on your network can open:
   https://192.168.1.40:4780/
   https://my-pc.local:4780/
   https://my-pc:4780/
-MCP over HTTP: https://192.168.1.40:4780/mcp  (Bearer <workspace agent key>)
+MCP over HTTP: https://192.168.1.40:4780/v1/mcp  (Bearer <workspace agent key>)
 Certificate: local CA "Unified Social local CA"
   CA SHA-256 fingerprint: E2:94:…:C4:43
   Download it from any device: https://192.168.1.40:4780/v1/network/cert.pem
@@ -110,11 +110,11 @@ this download, because you check the fingerprint straight after.
 
 ## MCP over HTTP
 
-`POST /mcp` serves Streamable HTTP MCP with the official `@modelcontextprotocol/sdk`
+`POST /v1/mcp` serves Streamable HTTP MCP with the official `@modelcontextprotocol/sdk`
 (stateless, JSON responses; GET/DELETE return 405). It is on both listeners:
 
-- PC: `http://127.0.0.1:4777/mcp`
-- LAN: `https://<PC-IP>:4780/mcp`
+- PC: `http://127.0.0.1:4777/v1/mcp`
+- LAN: `https://<PC-IP>:4780/v1/mcp`
 
 Auth: `Authorization: Bearer <workspace agent key>`. The key picks the workspace, so add **one
 MCP entry per workspace**. The owner token and device tokens are refused (403). Keys are under
@@ -134,7 +134,7 @@ same MCP connection with `upload_media` (`dataBase64` up to 25 MB, or a public h
 chunked `start_media_upload` / `append_media_upload` / `finish_media_upload` tools, or with
 `curl --data-binary` to `<this address>/v1/media/upload?name=pic.png`, then attach
 `{ "type": "image", "mediaId": "med_…" }`. The curl hint the tools show names the credential the
-connection uses: a personal token (`Bearer usp_…`, e.g. `https://social.example.com/mcp` through
+connection uses: a personal token (`Bearer usp_…`, e.g. `https://social.example.com/v1/mcp` through
 `mcp-remote`) or an agent key. For personal tokens it adds `-H "X-Unified-Social-Workspace: <id>"`
 (they can act in several workspaces; without it the oldest one is used). It includes `--cacert` only on the LAN listener (self-signed local
 CA); the internet address has a real certificate. Over the internet agent keys are refused unless
@@ -151,7 +151,7 @@ above); every client below needs it unless you use plain HTTP.
 
 ```bash
 export NODE_EXTRA_CA_CERTS="$HOME/.unified-social/unified-social-local-ca.pem"   # put this in ~/.zshrc
-claude mcp add --transport http unified-social-default https://<PC-IP>:4780/mcp \
+claude mcp add --transport http unified-social-default https://<PC-IP>:4780/v1/mcp \
   --header "Authorization: Bearer <AGENT_KEY>"
 claude mcp list
 ```
@@ -173,7 +173,7 @@ trust store, so a CA trusted in the macOS keychain may be enough on its own. Not
       "args": [
         "-y",
         "mcp-remote@0.15.2",
-        "https://<PC-IP>:4780/mcp",
+        "https://<PC-IP>:4780/v1/mcp",
         "--header",
         "Authorization:${AUTH_HEADER}"
       ],
@@ -202,7 +202,7 @@ Notes:
   node -e "require('net').createServer(c=>{const s=require('net').connect(4780,'<PC-IP>');c.pipe(s).pipe(c);s.on('error',()=>c.destroy());c.on('error',()=>s.destroy())}).listen(4780,'127.0.0.1')"
   ```
 
-  Then use `https://localhost:4780/mcp` in the config. The certificate covers `localhost`.
+  Then use `https://localhost:4780/v1/mcp` in the config. The certificate covers `localhost`.
 
 **Cursor (`~/.cursor/mcp.json`). Recommended: the same `mcp-remote` entry as Claude Desktop
 (not tested in Cursor):**
@@ -215,7 +215,7 @@ Notes:
       "args": [
         "-y",
         "mcp-remote@0.15.2",
-        "https://<PC-IP>:4780/mcp",
+        "https://<PC-IP>:4780/v1/mcp",
         "--header",
         "Authorization:${AUTH_HEADER}"
       ],
@@ -236,7 +236,7 @@ HTTPS it may fail with a certificate error:
 {
   "mcpServers": {
     "unified-social-default": {
-      "url": "https://<PC-IP>:4780/mcp",
+      "url": "https://<PC-IP>:4780/v1/mcp",
       "headers": { "Authorization": "Bearer <AGENT_KEY>" }
     }
   }
@@ -278,18 +278,22 @@ What it accepts and refuses:
   `allowAgentKeys: true`, which shows a warning). Local shortcuts are never honored remotely,
   and PC-only routes (network settings, reset links) answer `403`.
 - **Connecting accounts** works there for the signed-in **owner** only, through the public
-  redirect URI `https://<publicUrl>/oauth/<platform>/callback` (Setup shows it under the
+  redirect URI `https://<publicUrl>/v1/oauth/<platform>/callback` (Setup shows it under the
   loopback one; register both with the platform). The callback is checked against the single-use
   state, and a sign-in started on one address can't finish on the other. TikTok's desktop login
   accepts only `127.0.0.1`, so its routes stay PC-only (use an SSH tunnel on a server).
 - **HTTPS only**: either the listener's own certificate (`tlsCertFile` + `tlsKeyFile`) or a
   reverse proxy / tunnel that terminates HTTPS and is listed in `trustedProxies` (its
-  `X-Forwarded-Proto: https` is then trusted). Plain-HTTP requests are refused.
-- **Host and Origin** must match `publicUrl`. Cookies are `Secure`, `__Host-`, SameSite=Strict;
+  `X-Forwarded-Proto: https` is then trusted). Plain-HTTP requests are refused unless
+  `trustGatewayHttp` is set (`UNIFIED_SOCIAL_TRUST_GATEWAY_HTTP=true`, for an API gateway that
+  terminates HTTPS on a private network; see [`DEPLOY-CISCO-DEVNET.md`](DEPLOY-CISCO-DEVNET.md)).
+- **Host and Origin** must match `publicUrl`. The Origin may also be that of `uiUrl`
+  (`UNIFIED_SOCIAL_UI_URL`, a separately hosted dashboard), and `trustGatewayHost`
+  (`UNIFIED_SOCIAL_TRUST_GATEWAY_HOST=true`) skips the Host check for a gateway that rewrites it. Cookies are `Secure`, `__Host-`, SameSite=Strict;
   HSTS and other security headers are sent.
 - The PC listener (4777) refuses requests carrying proxy headers, so a tunnel pointed at the
   wrong port can't turn into an owner shortcut.
-- **Public media links** (`GET`/`HEAD /m/<signed token>/<name>`) are the one path served without
+- **Public media links** (`GET`/`HEAD /v1/m/<signed token>/<name>`) are the one path served without
   sign-in, and only on this listener: Instagram downloads uploaded images and videos from there
   while a post publishes. Each link names one file, is signed, expires within hours and is
   revoked once Instagram has the file (see [`MEDIA.md`](MEDIA.md#public-media-links-instagram)).

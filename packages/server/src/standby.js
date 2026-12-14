@@ -79,12 +79,37 @@ export function applyInternetEnv(config, env = process.env) {
   }
   if (u.protocol !== "https:")
     throw new Error("UNIFIED_SOCIAL_INTERNET_URL must start with https://");
+  const publicUrl = u.href.replace(/\/+$/, "");
   const port = env.UNIFIED_SOCIAL_INTERNET_PORT ? Number(env.UNIFIED_SOCIAL_INTERNET_PORT) : null;
+  const uiUrl = String(env.UNIFIED_SOCIAL_UI_URL ?? "")
+    .trim()
+    .replace(/\/+$/, "");
+  if (uiUrl) {
+    let ui;
+    try {
+      ui = new URL(uiUrl);
+    } catch {
+      throw new Error(`UNIFIED_SOCIAL_UI_URL is not a URL: ${uiUrl}`);
+    }
+    if (ui.protocol !== "https:") throw new Error("UNIFIED_SOCIAL_UI_URL must start with https://");
+  }
+  const bindHost = String(env.UNIFIED_SOCIAL_INTERNET_BIND_HOST ?? "").trim();
+  const trustGatewayHttp = env.UNIFIED_SOCIAL_TRUST_GATEWAY_HTTP === "true";
+  const trustGatewayHost = env.UNIFIED_SOCIAL_TRUST_GATEWAY_HOST === "true";
+  const proxies = String(env.UNIFIED_SOCIAL_TRUSTED_PROXIES ?? "")
+    .split(",")
+    .map((value) => value.trim())
+    .filter(Boolean);
   config.internet = {
     ...(config.internet ?? {}),
     enabled: true,
-    publicUrl: u.origin,
+    publicUrl,
+    ...(uiUrl ? { uiUrl } : {}),
+    ...(bindHost ? { bindHost } : {}),
+    ...(trustGatewayHttp ? { trustGatewayHttp: true } : {}),
+    ...(trustGatewayHost ? { trustGatewayHost: true } : {}),
+    ...(proxies.length ? { trustedProxies: proxies } : {}),
     ...(port ? { port } : {}),
   };
-  return u.origin;
+  return publicUrl;
 }

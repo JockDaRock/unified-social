@@ -45,7 +45,7 @@ const api = (method, url, payload, token = ctx.config.apiToken) =>
 async function mcp(token) {
   const c = new Client({ name: "t", version: "1" });
   await c.connect(
-    new StreamableHTTPClientTransport(new URL(`http://127.0.0.1:${port}/mcp`), {
+    new StreamableHTTPClientTransport(new URL(`http://127.0.0.1:${port}/v1/mcp`), {
       requestInit: { headers: bearer(token) },
     }),
   );

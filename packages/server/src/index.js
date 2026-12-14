@@ -97,7 +97,13 @@ function securityHeaders(reply, hsts) {
  * equal to the public URL's host, and Origin (when sent) equal to the public origin.
  * @returns {{ status: number, body: object } | null}
  */
-export function internetProblem(req, pub) {
+export function internetProblem(
+  req,
+  pub,
+  uiOrigin = null,
+  trustGatewayHttp = false,
+  trustGatewayHost = false,
+) {
   if (!pub)
     return {
       status: 503,
@@ -106,7 +112,7 @@ export function internetProblem(req, pub) {
         message: "Internet mode needs an https publicUrl.",
       },
     };
-  if (req.protocol !== "https")
+  if (req.protocol !== "https" && !trustGatewayHttp)
     return {
       status: 403,
       body: {
@@ -115,13 +121,17 @@ export function internetProblem(req, pub) {
       },
     };
   const host = String(req.host ?? req.headers.host ?? "").toLowerCase();
-  if (host !== pub.host.toLowerCase() && host !== `${pub.hostname.toLowerCase()}:443`)
+  if (
+    !trustGatewayHost &&
+    host !== pub.host.toLowerCase() &&
+    host !== `${pub.hostname.toLowerCase()}:443`
+  )
     return {
       status: 403,
       body: { error: "forbidden_host", message: `Use ${pub.origin}` },
     };
   const origin = req.headers.origin;
-  if (origin && origin !== pub.origin)
+  if (origin && origin !== pub.origin && origin !== uiOrigin)
     return {
       status: 403,
       body: { error: "forbidden_origin", message: "Cross-origin requests are not allowed" },
@@ -229,11 +239,23 @@ export async function buildServer({
   const users = svc.users;
   const isPublicRoute = (req) => routeCap(req.method, req.routeOptions?.url) === "public";
   const pub = mode === "internet" ? internetUrl(internet?.publicUrl) : null;
+  const uiUrl = mode === "internet" && internet?.uiUrl ? internetUrl(internet.uiUrl) : null;
+  const uiOrigin = uiUrl?.origin ?? null;
+  if (uiOrigin && uiOrigin !== pub?.origin) {
+    app.addHook("onRequest", (req, reply, done) => {
+      if (req.headers.origin === uiOrigin) {
+        reply.header("access-control-allow-origin", uiOrigin);
+        reply.header("access-control-allow-credentials", "true");
+        reply.header("vary", "Origin");
+      }
+      done();
+    });
+  }
   const publicCallbackPaths = new Set(
     [...svc.connectors.values()]
       .filter((c) => c.redirect.publicOk !== false)
       .flatMap((c) => {
-        const path = c.redirect.path;
+        const path = `/v1${c.redirect.path}`;
         return path.endsWith("/") ? [path, path.slice(0, -1)] : [path, `${path}/`];
       }),
   );
@@ -241,6 +263,7 @@ export async function buildServer({
   // internal calls carry the public host and HTTPS so they pass the same checks.
   app.decorate("listenerMode", mode);
   app.decorate("publicUrl", pub);
+  app.decorate("uiUrl", uiUrl ?? pub);
 
   app.addHook("onRequest", async (req, reply) => {
     const url = req.url.split("?")[0];
@@ -265,19 +288,37 @@ export async function buildServer({
           .send({ error: "forbidden_origin", message: "Cross-origin requests are not allowed" });
       }
       req.via = "lan";
-      if (url.startsWith("/oauth/") || url.startsWith("/v1/oauth/")) return pcOnly(reply);
+      if (url.startsWith("/v1/oauth/")) return pcOnly(reply);
     } else if (mode === "internet") {
-      const bad = isInternal(req) ? null : internetProblem(req, pub);
+      const bad = isInternal(req)
+        ? null
+        : internetProblem(
+            req,
+            pub,
+            uiOrigin,
+            Boolean(internet?.trustGatewayHttp),
+            Boolean(internet?.trustGatewayHost),
+          );
       if (bad) return reply.code(bad.status).send(bad.body);
+      if (req.method === "OPTIONS" && req.headers.origin === uiOrigin) {
+        const requested = req.headers["access-control-request-headers"];
+        if (requested) reply.header("access-control-allow-headers", requested);
+        reply.header("access-control-allow-methods", "GET,HEAD,POST,PUT,PATCH,DELETE,OPTIONS");
+        return reply.code(204).send();
+      }
       const wait = limiter.retryAfter(req.ip);
       if (wait > 0) return lockedOut(reply, wait);
       req.via = "internet";
       securityHeaders(reply, true);
-      // OAuth over the internet: only the platform callbacks that may use the public redirect
-      // URI (state-checked, single use), and the /v1/oauth routes for the signed-in owner
+      // OAuth over the internet: only the platform callbacks that may use the public redirect URI
+      // (state-checked, single use), and the remaining /v1/oauth routes for the signed-in owner
       // (checked after authentication below). TikTok desktop and the rest stay PC-only.
-      if (url.startsWith("/oauth/") && !publicCallbackPaths.has(url)) return pcOnly(reply);
-      if (url.startsWith("/v1/oauth/")) req.ownerOnlyRemote = true;
+      if (url.startsWith("/v1/oauth/") && publicCallbackPaths.has(url)) req.oauthCallback = true;
+      else if (url.startsWith("/v1/oauth/")) {
+        const callback = url.includes("/callback") || url.endsWith("/callback/");
+        if (callback) return pcOnly(reply);
+        req.ownerOnlyRemote = true;
+      }
       if (url === "/v1/pairing/claim" || url === "/v1/network/cert.pem")
         return reply.code(403).send({
           error: "local_only",
@@ -305,6 +346,9 @@ export async function buildServer({
       req.via = "local";
     }
     if (!url.startsWith("/v1/")) return;
+    // These /v1 endpoints use purpose-built authorization in their handlers: one-time OAuth state,
+    // a signed media token, or MCP bearer validation. Host/origin and listener checks above still run.
+    if (req.oauthCallback || url.startsWith("/v1/m/") || url === "/v1/mcp") return;
     const remote = mode !== "local";
     const fail = () => {
       if (remote) limiter.fail(req.ip);
@@ -570,7 +614,7 @@ export async function buildServer({
     { prefix: "/v1" },
   );
   await oauthCallbackRoutes(app, deps);
-  // Public media links (/m/<token>/<name>): served by the internet listener only.
+  // Public media links (/v1/m/<token>/<name>): served by the internet listener only.
   publicMediaRoutes(app, { svc, mode });
   if (mcpHttp) mcpRoutes(app, { svc, config: ctx.config, mcpHttp, mode, internal: INTERNAL });
   // MCP clients probe OAuth discovery; answer JSON 404 instead of the SPA's index.html.
@@ -608,7 +652,7 @@ export function channelOf(principal, headers = {}) {
 }
 
 /**
- * Streamable HTTP MCP at /mcp (stateless; POST only). Auth: Bearer <workspace agent key>; the
+ * Streamable HTTP MCP at /v1/mcp (stateless; POST only). Auth: Bearer <workspace agent key>; the
  * key fixes the workspace. Tool calls go through this app's own /v1 routes (app.inject), so
  * every agent guardrail (read + draft only, workspace scoping, audit) is the same as stdio MCP.
  */
@@ -633,50 +677,54 @@ function mcpRoutes(app, { svc, config, mcpHttp, mode, internal }) {
     };
   };
   // Big enough for upload_media with base64 (25 MB decoded is about 34 MB of JSON).
-  app.post("/mcp", { schema: { hide: true }, bodyLimit: 40 * 1024 * 1024 }, async (req, reply) => {
-    const auth = req.headers.authorization;
-    const token = typeof auth === "string" && auth.startsWith("Bearer ") ? auth.slice(7) : null;
-    // Personal token: the MCP tools act as that user, in every workspace they have a role in
-    // (or the token's one workspace), with the same capability checks as the dashboard.
-    if (token?.startsWith("usp_")) {
-      const t = svc.users.tokenFor(token, req.ip);
-      if (!t) {
-        if (lan) svc.network.limiter.fail(req.ip);
-        return rpcError(reply, 401, "Invalid, expired or revoked personal token.");
+  app.post(
+    "/v1/mcp",
+    { schema: { hide: true }, bodyLimit: 40 * 1024 * 1024 },
+    async (req, reply) => {
+      const auth = req.headers.authorization;
+      const token = typeof auth === "string" && auth.startsWith("Bearer ") ? auth.slice(7) : null;
+      // Personal token: the MCP tools act as that user, in every workspace they have a role in
+      // (or the token's one workspace), with the same capability checks as the dashboard.
+      if (token?.startsWith("usp_")) {
+        const t = svc.users.tokenFor(token, req.ip);
+        if (!t) {
+          if (lan) svc.network.limiter.fail(req.ip);
+          return rpcError(reply, 401, "Invalid, expired or revoked personal token.");
+        }
+        const only = svc.users.tokenWorkspaces(t.token);
+        const ids = svc.users.workspaceIdsOf(t.user.id).filter((id) => !only || only.includes(id));
+        if (!ids.length)
+          return rpcError(reply, 403, "Your account has no role in any workspace yet.");
+        return serve(
+          req,
+          reply,
+          ids.map((workspaceId) => ({ workspaceId, token })),
+          "personal",
+        );
       }
-      const only = svc.users.tokenWorkspaces(t.token);
-      const ids = svc.users.workspaceIdsOf(t.user.id).filter((id) => !only || only.includes(id));
-      if (!ids.length)
-        return rpcError(reply, 403, "Your account has no role in any workspace yet.");
-      return serve(
-        req,
-        reply,
-        ids.map((workspaceId) => ({ workspaceId, token })),
-        "personal",
-      );
-    }
-    const agentOk = mode !== "internet" || config.internet?.allowAgentKeys;
-    const workspaceId = token && agentOk ? svc.workspaces.workspaceForAgentKey(token) : null;
-    if (!workspaceId) {
-      if (lan) svc.network.limiter.fail(req.ip);
-      // Same refusal as before; just say why when an agent key meets the internet listener.
-      if (token && !agentOk) return rpcError(reply, 401, AGENT_KEYS_OFF_MESSAGE);
-      const ownerish =
-        token && (tokenMatches(auth, config.apiToken) || svc.network.deviceForToken(token));
-      return ownerish
-        ? rpcError(
-            reply,
-            403,
-            "MCP needs a workspace agent key (Network access > Agent keys), not the owner or a device token.",
-          )
-        : rpcError(
-            reply,
-            401,
-            "Missing or invalid key (Authorization: Bearer <personal token or workspace agent key>)",
-          );
-    }
-    return serve(req, reply, [{ workspaceId, token }], "agent");
-  });
+      const agentOk = mode !== "internet" || config.internet?.allowAgentKeys;
+      const workspaceId = token && agentOk ? svc.workspaces.workspaceForAgentKey(token) : null;
+      if (!workspaceId) {
+        if (lan) svc.network.limiter.fail(req.ip);
+        // Same refusal as before; just say why when an agent key meets the internet listener.
+        if (token && !agentOk) return rpcError(reply, 401, AGENT_KEYS_OFF_MESSAGE);
+        const ownerish =
+          token && (tokenMatches(auth, config.apiToken) || svc.network.deviceForToken(token));
+        return ownerish
+          ? rpcError(
+              reply,
+              403,
+              "MCP needs a workspace agent key (Network access > Agent keys), not the owner or a device token.",
+            )
+          : rpcError(
+              reply,
+              401,
+              "Missing or invalid key (Authorization: Bearer <personal token or workspace agent key>)",
+            );
+      }
+      return serve(req, reply, [{ workspaceId, token }], "agent");
+    },
+  );
   async function serve(req, reply, keys, credential) {
     reply.hijack();
     const scheme = req.protocol === "https" || req.socket?.encrypted ? "https" : "http";
@@ -684,7 +732,10 @@ function mcpRoutes(app, { svc, config, mcpHttp, mode, internal }) {
       req: req.raw,
       res: reply.raw,
       body: req.body,
-      uploadUrl: `${scheme}://${req.headers.host}/v1/media/upload`,
+      uploadUrl:
+        mode === "internet"
+          ? `${svc.publicOrigin()}/media/upload`
+          : `${scheme}://${req.headers.host}/v1/media/upload`,
       // The upload hint names this connection's credential, and only the LAN listener's
       // self-signed local CA needs --cacert (the internet address has a real certificate).
       credential,
@@ -705,8 +756,8 @@ function mcpRoutes(app, { svc, config, mcpHttp, mode, internal }) {
         error: { code: -32000, message: "Method not allowed (stateless server: POST only)" },
         id: null,
       });
-  app.get("/mcp", { schema: { hide: true } }, notAllowed);
-  app.delete("/mcp", { schema: { hide: true } }, notAllowed);
+  app.get("/v1/mcp", { schema: { hide: true } }, notAllowed);
+  app.delete("/v1/mcp", { schema: { hide: true } }, notAllowed);
 }
 
 /**
@@ -924,7 +975,7 @@ function attachHttpsRedirect(app, port) {
         listener = await startHttpsRedirectListener({
           port: port + (https[0].redirect.portOffset ?? 1),
           targetPort: port,
-          paths: https.map((c) => c.redirect.path),
+          paths: https.map((c) => `/v1${c.redirect.path}`),
           tls: localTls(svc.vault),
         });
         Object.assign(state, { status: "listening", port: listener.port, error: null });

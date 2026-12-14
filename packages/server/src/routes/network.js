@@ -105,6 +105,7 @@ export async function networkRoutes(app, { svc }) {
             port: { type: "integer" },
             bindHost: { type: "string", maxLength: 64 },
             publicUrl: { type: "string", maxLength: 300 },
+            uiUrl: { type: "string", maxLength: 300 },
             trustedProxies: {
               type: "array",
               items: { type: "string", maxLength: 64 },

@@ -81,7 +81,7 @@ the post is published, the job runner reads the stored file. Other forms still w
 - `path`: **stdio MCP only** (the MCP server runs on the same PC). `propose_post` /
   `update_draft` also accept `path` items over stdio; the file is read and uploaded for you.
 
-Over HTTP MCP (`/mcp`, for example from a Mac), `path` items are refused with an error that
+Over HTTP MCP (`/v1/mcp`, for example from a Mac), `path` items are refused with an error that
 explains how to upload, before anything is drafted. An agent with a shell can send a large file
 directly:
 
@@ -144,19 +144,19 @@ Tunnel), uploaded media works for Instagram from the dashboard, the REST API and
   job runner at the scheduled time), right before the Instagram container is created. Nothing is
   minted at draft, approve or schedule time, so a post scheduled weeks ahead, a rescheduled post,
   a delayed (missed) post or a retried job always gets a fresh link whose lifetime starts then.
-- **What:** `https://<publicUrl>/m/<linkId>.<expiry>.<signature>/image.jpg`. The signature is an
+- **What:** `https://<publicUrl>/v1/m/<linkId>.<expiry>.<signature>/image.jpg`. The signature is an
   HMAC-SHA256 (secret kept in the vault, created on first use) over the link id, media id,
   rendition and expiry; each link names exactly one stored file. The file name is cosmetic.
 - **Lifetime:** `config.media.publicLinks.ttlMinutes` (default **360** = 6 h, allowed 15 min–24 h;
   Instagram containers themselves expire after 24 h). Revoked immediately once the post is
   published. If an attempt fails, its links are cut to `graceMinutes` (default 15; Instagram may
   still be downloading) and the retry mints new ones. Expired rows are deleted after 7 days.
-- **Serving:** only the internet-mode listener answers `GET`/`HEAD /m/...` (the PC's loopback and
+- **Serving:** only the internet-mode listener answers `GET`/`HEAD /v1/m/...` (the PC's loopback and
   LAN listeners return 404). No sign-in is needed for that one path; everything else, including
   `/v1/media/:id/content`, still requires authentication. Responses carry the right
   `Content-Type` and `Content-Length`, support `Range` (206/416), and send
   `Cache-Control: private, no-store` so Cloudflare never caches them. Bad or tampered tokens, path
-  tricks and anything else under `/m/` are 404; expired or revoked links are 410. Requests are
+  tricks and anything else under `/v1/m/` are 404; expired or revoked links are 410. Requests are
   rate-limited per address (`rateLimitPerMinute`, default 600) and every link's first fetch, fetch
   count, last time and address are logged (audit `media.public_link.issue` / `.fetch` / `.revoke`).
 - **Formats:** JPEG is passed through; PNG is converted to JPEG (transparency on white) once and

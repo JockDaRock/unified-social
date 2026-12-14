@@ -60,7 +60,7 @@ describe("YouTube OAuth connect", () => {
     const start = (await inject(owner, "POST", "/v1/oauth/youtube/start")).json();
     const au = new URL(start.authorizeUrl);
     expect(au.searchParams.get("redirect_uri")).toBe(
-      "http://127.0.0.1:4777/oauth/youtube/callback",
+      "http://127.0.0.1:4777/v1/oauth/youtube/callback",
     );
     expect(au.searchParams.get("access_type")).toBe("offline");
     expect(au.searchParams.get("prompt")).toBe("consent");
@@ -86,7 +86,7 @@ describe("YouTube OAuth connect", () => {
       ],
     });
     const cb = await app.inject({
-      url: `/oauth/youtube/callback?code=CODE&state=${au.searchParams.get("state")}`,
+      url: `/v1/oauth/youtube/callback?code=CODE&state=${au.searchParams.get("state")}`,
       headers: { host },
     });
     expect(cb.statusCode).toBe(302);

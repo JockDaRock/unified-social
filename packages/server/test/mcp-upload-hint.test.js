@@ -7,7 +7,7 @@ import { openContext } from "@unified-social/core";
 import { buildServer, createServices } from "../src/index.js";
 import { makeUser, bearer } from "../../../test-support/users.js";
 
-const PUB = "https://social.example.com";
+const PUB = "https://social.example.com/v1/unified-social";
 let ctx, svc, inet, lan;
 beforeEach(async () => {
   ctx = openContext({ dataDir: fs.mkdtempSync(path.join(os.tmpdir(), "us-mcphint-")) });
@@ -55,7 +55,7 @@ const pub = (method, url, headers = {}, payload) =>
 async function uploadDescription(app, headers) {
   const r = await app.inject({
     method: "POST",
-    url: "/mcp",
+    url: "/v1/mcp",
     headers: { ...accept, ...headers },
     payload: rpc("tools/list"),
     remoteAddress: headers.remoteAddress ?? "127.0.0.1",
@@ -69,7 +69,7 @@ describe("MCP upload hint names the caller's credential", () => {
     const u = await makeUser(svc, "alex2", { 1: "editor" });
     const d = await uploadDescription(inet, { ...viaTunnel, ...bearer(u.token) });
     expect(d).toContain(
-      `curl -sS -H "Authorization: Bearer $UNIFIED_SOCIAL_TOKEN" -H "X-Unified-Social-Workspace: <id>" -H "Content-Type: image/png" --data-binary @FILE "${PUB}/v1/media/upload?name=FILE"`,
+      `curl -sS -H "Authorization: Bearer $UNIFIED_SOCIAL_TOKEN" -H "X-Unified-Social-Workspace: <id>" -H "Content-Type: image/png" --data-binary @FILE "${PUB}/media/upload?name=FILE"`,
     );
     expect(d).toContain("replace <id> with the workspace id from list_workspaces");
     expect(d).toContain("the same personal token (Bearer usp_...) as this MCP connection");
@@ -103,7 +103,7 @@ describe("agent keys over the internet (allowAgentKeys off): same refusal, clear
     expect((await pub("GET", "/v1/health", bearer(ctx.config.agentToken))).statusCode).toBe(200);
     const m = await pub(
       "POST",
-      "/mcp",
+      "/v1/mcp",
       { ...accept, ...bearer(ctx.config.agentToken) },
       rpc("tools/list"),
     );

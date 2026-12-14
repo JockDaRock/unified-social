@@ -54,11 +54,11 @@ accounts linked to those Pages. Instagram is reached through its linked Page, us
 3. In the login product's **Settings**, add this exact URI under **Valid OAuth Redirect URIs**:
 
    ```
-   http://localhost:4777/oauth/meta/callback
+   http://localhost:4777/v1/oauth/meta/callback
    ```
 
    If Meta rejects it, switch the wizard's redirect host to `127.0.0.1` and register
-   `http://127.0.0.1:4777/oauth/meta/callback` instead. Or use **Paste a token** (see below).
+   `http://127.0.0.1:4777/v1/oauth/meta/callback` instead. Or use **Paste a token** (see below).
    _(Unverified: whether Meta accepts an http localhost/127.0.0.1 redirect for your app. See
    PLATFORM-NOTES.)_
 
@@ -164,7 +164,7 @@ often; the wording below is from Meta's docs as of 2026-10-23.
    settings** and add this to **OAuth redirect URIs**, exactly:
 
    ```
-   https://localhost:4778/oauth/instagram_login/callback
+   https://localhost:4778/v1/oauth/instagram_login/callback
    ```
 
    (The port is the app port + 1. With `--port 5000` it is `https://localhost:5001/...`; the
@@ -183,7 +183,7 @@ not stated plainly in Meta's docs). The simplest local option, with nothing to i
 
 - When an Instagram Login app is saved, the app starts a tiny **https listener on
   `localhost:4778`** (port + 1), bound to `127.0.0.1` and `::1` only.
-- It serves **only** `/oauth/instagram_login/callback` and immediately redirects the browser to
+- It serves **only** `/v1/oauth/instagram_login/callback` and immediately redirects the browser to
   the normal local callback on `http://127.0.0.1:4777`, which checks the OAuth `state` and
   finishes the sign-in. Every other path gets 404.
 - It uses a **self-signed certificate made on your computer** for `localhost` (EC P-256, valid
@@ -196,7 +196,7 @@ safe here: the page is on your own computer and only forwards the one-time code 
 
 **Prefer not to click through the warning?** After approving on Instagram, if the browser shows an
 error page instead, copy the full address from the address bar (it starts with
-`https://localhost:4778/oauth/instagram_login/callback?code=`) and paste it into **"Browser showed
+`https://localhost:4778/v1/oauth/instagram_login/callback?code=`) and paste it into **"Browser showed
 an error after approving? Paste the redirected URL"** on the wizard page, then click **Finish
 connecting**. The code works once and expires after 1 hour.
 
@@ -241,7 +241,7 @@ Once the cap is reached, it blocks further X calls until the next calendar month
 3. Add this exact **Callback URI / Redirect URL**:
 
    ```
-   http://127.0.0.1:4777/oauth/x/callback
+   http://127.0.0.1:4777/v1/oauth/x/callback
    ```
 
    X requires `127.0.0.1`, not `localhost`, for local development.
@@ -292,7 +292,7 @@ optional and needs LinkedIn's approval.
 3. **Products** tab > **Request access** on **Share on LinkedIn** and on **Sign In with LinkedIn
    using OpenID Connect** (approved instantly).
 4. **Auth** tab > OAuth 2.0 settings > pencil next to **Authorized redirect URLs for your app** >
-   add the URL shown in the wizard (`http://localhost:4777/oauth/linkedin/callback` by default) >
+   add the URL shown in the wizard (`http://localhost:4777/v1/oauth/linkedin/callback` by default) >
    **Update**. The scopes list should now show `openid`, `profile`, `email`, `w_member_social`.
 5. Copy **Client ID** and **Primary Client Secret** into the wizard > **Save app** > **Connect**.
 
@@ -305,7 +305,7 @@ optional and needs LinkedIn's approval.
    "publish to and manage comments on our own Pages, plus Page analytics"). Confirm the business
    email.
 4. Wait for **Development tier** approval. The Auth tab then lists the CMA scopes.
-5. **Auth** tab: add `http://localhost:4777/oauth/linkedin_cma/callback`, copy Client ID and
+5. **Auth** tab: add `http://localhost:4777/v1/oauth/linkedin_cma/callback`, copy Client ID and
    Primary Client Secret into the wizard.
 6. In the wizard, tick exactly the scopes the Auth tab lists, **Save app**, **Connect**, then pick
    the Pages (and your profile) in the picker. One sign-in covers every Page you administer.
@@ -336,8 +336,8 @@ Full steps, redirect URIs and scope justifications: `docs/YOUTUBE.md`.
 2. Configure the OAuth consent screen (External), **publish** it, and complete verification for the
    sensitive YouTube scopes. Do not leave it in Testing.
 3. Create an OAuth client (Desktop or Web). For Web, register
-   `http://127.0.0.1:4777/oauth/youtube/callback` and optionally
-   `http://localhost:4777/oauth/youtube/callback`.
+   `http://127.0.0.1:4777/v1/oauth/youtube/callback` and optionally
+   `http://localhost:4777/v1/oauth/youtube/callback`.
 4. Paste the client ID and secret into Setup → YouTube, then Connect and pick channels.
 
 YouTube can use native `publishAt` scheduling only when the intended privacy is public; unlisted
@@ -349,13 +349,13 @@ Community posts are not available via the API.
 Full steps and the redirect URI: `docs/TIKTOK.md`.
 
 1. Create a TikTok app. Enable Desktop Login Kit and the Content Posting API.
-2. Register the redirect URI exactly: `http://127.0.0.1:4777/oauth/tiktok/callback` (127.0.0.1 +
+2. Register the redirect URI exactly: `http://127.0.0.1:4777/v1/oauth/tiktok/callback` (127.0.0.1 +
    port; PKCE is required).
 3. Paste the Client Key and Client Secret into Setup → TikTok, then Connect.
 4. Publishing sends a draft to the TikTok inbox — finish the post in the TikTok app.
 5. Comments and official insights: after TikTok approves a separate app on business-api.tiktok.com,
    connect it under Setup → TikTok Accounts API from https://social.example.com. Register
-   `https://social.example.com/oauth/tiktok_business/callback/` (trailing slash required).
+   `https://social.example.com/v1/oauth/tiktok_business/callback/` (trailing slash required).
 
 ## 3. Manage accounts
 

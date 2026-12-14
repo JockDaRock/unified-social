@@ -34,7 +34,7 @@ describe("X connection end to end (mocked X API)", () => {
     });
     expect(saved.json()).toMatchObject({
       hasSecret: false,
-      redirectUri: "http://127.0.0.1:4777/oauth/x/callback",
+      redirectUri: "http://127.0.0.1:4777/v1/oauth/x/callback",
     });
     const conf = await app.inject({
       method: "PUT",
@@ -57,7 +57,7 @@ describe("X connection end to end (mocked X API)", () => {
     });
     on(mock, A, "GET", "/2/users/me", 200, { data: { id: "42", name: "Alex", username: "alex" } });
     const cb = await app.inject({
-      url: `/oauth/x/callback?state=${au.searchParams.get("state")}&code=CODE`,
+      url: `/v1/oauth/x/callback?state=${au.searchParams.get("state")}&code=CODE`,
       headers: { host },
     });
     expect(cb.statusCode).toBe(302);

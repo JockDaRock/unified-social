@@ -44,7 +44,9 @@ export async function userRoutes(app, { svc }) {
   const setSession = (req, reply, token) =>
     reply.header("set-cookie", sessionCookie(token, { secure: secure(req) }));
   const baseUrl = (req) =>
-    req.server.publicUrl?.origin ?? `${req.protocol}://${req.host ?? req.headers.host}`;
+    req.server.listenerMode === "internet"
+      ? req.server.uiUrl.href.replace(/\/+$/, "")
+      : `${req.protocol}://${req.host ?? req.headers.host}`;
   const onlyPeople = (req) => {
     if (req.principal.kind === "token" || req.principal.kind === "agent")
       throw new HttpError(

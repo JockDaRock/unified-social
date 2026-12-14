@@ -26,13 +26,17 @@ export function defaultConfig() {
     network: { enabled: false, port: 4780, plainHttp: false },
     // Internet mode (off by default, explicit opt-in; see docs/NETWORK.md). A separate listener for
     // signed-in users and personal tokens only: HTTPS required (its own certificate, or a trusted
-    // reverse proxy / tunnel that terminates HTTPS), Host and Origin must match publicUrl, and no
-    // local shortcuts (owner token, paired devices, pairing codes, OAuth, PC-only settings).
+    // reverse proxy / tunnel that terminates HTTPS), requests must use publicUrl or the optional
+    // split-host uiUrl, and no local shortcuts (owner token, paired devices, pairing codes, OAuth,
+    // PC-only settings).
     internet: {
       enabled: false,
       port: 4781,
       bindHost: "127.0.0.1",
       publicUrl: "",
+      uiUrl: "",
+      trustGatewayHttp: false,
+      trustGatewayHost: false,
       trustedProxies: ["127.0.0.1", "::1"],
       tlsCertFile: null,
       tlsKeyFile: null,

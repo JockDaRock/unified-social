@@ -69,17 +69,19 @@ export function createServices({
       ? extra.redirectHost
       : c.redirect.defaultHost;
     const scheme = c.redirect.scheme ?? "http";
-    return `${scheme}://${host}:${port + (c.redirect.portOffset ?? 0)}${c.redirect.path}`;
+    return `${scheme}://${host}:${port + (c.redirect.portOffset ?? 0)}/v1${c.redirect.path}`;
   };
 
-  // Internet mode: the public origin (https://host) when it is on, and the public redirect URI
-  // a connector would use there. Platforms that only accept loopback set redirect.publicOk=false.
+  // Internet mode: the public API base URL when it is on, and the public redirect URI a connector
+  // would use there. Platforms that only accept loopback set redirect.publicOk=false.
   const publicOrigin = () => {
     const c = config.internet;
     if (!c?.enabled || !c.publicUrl) return null;
     try {
       const u = new URL(c.publicUrl);
-      return u.protocol === "https:" ? u.origin : null;
+      if (u.protocol !== "https:") return null;
+      const base = u.href.replace(/\/+$/, "");
+      return u.pathname === "/" ? `${base}/v1` : base;
     } catch {
       return null;
     }

@@ -573,6 +573,60 @@ describe("internet mode protections", () => {
     expect(ok.headers["strict-transport-security"]).toBeTruthy();
     expect(ok.json().via).toBe("internet");
   });
+  it("accepts HTTP only behind an explicitly trusted gateway", async () => {
+    const gateway = await buildServer({
+      ctx,
+      services: svc,
+      internet: {
+        publicUrl: PUB,
+        uiUrl: "https://testing.example.com/app",
+        trustGatewayHttp: true,
+      },
+    });
+    try {
+      const inject = (headers = {}) =>
+        gateway.inject({
+          method: "GET",
+          url: "/v1/health",
+          headers: { host: "social.example.com", ...headers },
+          remoteAddress: "10.0.0.5",
+        });
+      expect((await inject()).statusCode).toBe(200);
+      expect((await inject({ host: "evil.example.com" })).json().error).toBe("forbidden_host");
+      expect((await inject({ origin: "https://evil.example.com" })).json().error).toBe(
+        "forbidden_origin",
+      );
+    } finally {
+      await gateway.close();
+    }
+  });
+  it("accepts a rewritten Host only behind an explicitly trusted gateway", async () => {
+    const gateway = await buildServer({
+      ctx,
+      services: svc,
+      internet: {
+        publicUrl: PUB,
+        uiUrl: "https://testing.example.com/app",
+        trustGatewayHttp: true,
+        trustGatewayHost: true,
+      },
+    });
+    try {
+      const inject = (headers = {}) =>
+        gateway.inject({
+          method: "GET",
+          url: "/v1/health",
+          headers: { host: "unified-social.default.svc.cluster.local", ...headers },
+          remoteAddress: "10.0.0.5",
+        });
+      expect((await inject()).statusCode).toBe(200);
+      expect((await inject({ origin: "https://evil.example.com" })).json().error).toBe(
+        "forbidden_origin",
+      );
+    } finally {
+      await gateway.close();
+    }
+  });
   it("refuses local shortcuts: owner token, agent keys, pairing codes, OAuth", async () => {
     expect((await req("GET", "/v1/posts", bearer(ctx.config.apiToken))).statusCode).toBe(401);
     expect((await req("GET", "/v1/posts", bearer(ctx.config.agentToken))).statusCode).toBe(401);
@@ -580,9 +634,9 @@ describe("internet mode protections", () => {
       (await req("POST", "/v1/pairing/claim", {}, { code: "ABCD-EFGH", name: "x" })).statusCode,
     ).toBe(403);
     // TikTok's desktop login only returns to 127.0.0.1: its callback stays PC-only here.
-    expect((await req("GET", "/oauth/tiktok/callback?code=1&state=2")).statusCode).toBe(403);
+    expect((await req("GET", "/v1/oauth/tiktok/callback?code=1&state=2")).statusCode).toBe(403);
     // Callbacks that may use the public redirect URI are state-checked (unknown state -> error).
-    const cb = await req("GET", "/oauth/x/callback?code=1&state=2");
+    const cb = await req("GET", "/v1/oauth/x/callback?code=1&state=2");
     expect(cb.statusCode).toBe(302);
     expect(cb.headers.location).toMatch(/^https:\/\/social\.example\.com\/#\/setup\/x\?error=/);
     // /v1/oauth needs a signed-in owner over the internet.

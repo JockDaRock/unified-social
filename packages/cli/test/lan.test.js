@@ -27,13 +27,13 @@ describe("start --lan", () => {
       port: 4780,
       plainHttp: false,
       urls: ["https://192.168.1.40:4780", "https://my-pc.local:4780"],
-      mcpUrls: ["https://192.168.1.40:4780/mcp"],
+      mcpUrls: ["https://192.168.1.40:4780/v1/mcp"],
       cert: { caFingerprint: "AB:CD" },
     };
     const text = lanBanner(base).join("\n");
     expect(text).toMatch(/https:\/\/192\.168\.1\.40:4780\//);
     expect(text).toMatch(/my-pc\.local/);
-    expect(text).toMatch(/MCP over HTTP: https:\/\/192\.168\.1\.40:4780\/mcp/);
+    expect(text).toMatch(/MCP over HTTP: https:\/\/192\.168\.1\.40:4780\/v1\/mcp/);
     expect(text).toMatch(/AB:CD/);
     expect(text).toMatch(/Windows will ask to allow Node\.js.*Private networks only/);
     expect(lanBanner({ ...base, plainHttp: true, cert: null }).join("\n")).toMatch(

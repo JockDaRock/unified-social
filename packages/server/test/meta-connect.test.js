@@ -38,7 +38,7 @@ describe("Meta connection end to end (mocked Graph API)", () => {
       headers: owner,
       payload: { clientId: "1234567", clientSecret: "test-meta-app-secret" },
     });
-    expect(saved.json().redirectUri).toBe("http://localhost:4777/oauth/meta/callback");
+    expect(saved.json().redirectUri).toBe("http://localhost:4777/v1/oauth/meta/callback");
     const alt = await app.inject({
       method: "PUT",
       url: "/v1/developer-apps/meta",
@@ -47,7 +47,7 @@ describe("Meta connection end to end (mocked Graph API)", () => {
     });
     expect(alt.json()).toMatchObject({
       hasSecret: true,
-      redirectUri: "http://127.0.0.1:4777/oauth/meta/callback",
+      redirectUri: "http://127.0.0.1:4777/v1/oauth/meta/callback",
     });
 
     const platform = (await app.inject({ url: "/v1/setup/platforms/meta", headers: owner })).json();
@@ -80,7 +80,7 @@ describe("Meta connection end to end (mocked Graph API)", () => {
       ],
     });
     const cb = await app.inject({
-      url: `/oauth/meta/callback?state=${state}&code=C0DE`,
+      url: `/v1/oauth/meta/callback?state=${state}&code=C0DE`,
       headers: { host: "localhost:4777" },
     });
     expect(cb.statusCode).toBe(302);
@@ -134,7 +134,7 @@ describe("Meta connection end to end (mocked Graph API)", () => {
     ).json();
     const state = new URL(start.authorizeUrl).searchParams.get("state");
     const cb = await app.inject({
-      url: `/oauth/meta/callback?state=${state}&error=access_denied&error_reason=user_denied&error_description=Permissions+error`,
+      url: `/v1/oauth/meta/callback?state=${state}&error=access_denied&error_reason=user_denied&error_description=Permissions+error`,
       headers: { host },
     });
     expect(decodeURIComponent(cb.headers.location)).toContain("not granted");

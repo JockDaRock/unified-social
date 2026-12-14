@@ -323,7 +323,7 @@ describe("multiple accounts per workspace (Meta picker, mocked Graph API)", () =
     on(mock, G, "GET", "/v26.0/me", 200, { id: "U1", name: "Alex" });
     on(mock, G, "GET", "/v26.0/me/accounts", 200, { data: PAGES });
     const cb = await app.inject({
-      url: `/oauth/meta/callback?state=${state}&code=C0DE`,
+      url: `/v1/oauth/meta/callback?state=${state}&code=C0DE`,
       headers: { host: "localhost:4777" },
     });
     expect(cb.statusCode).toBe(302);

@@ -130,7 +130,7 @@ Pending invites are listed with a Revoke button. Codes are stored only as hashes
 - Tokens can't create tokens or change passwords.
 
 Use it as `Authorization: Bearer usp_…` for the REST API (`/v1/...`) or the HTTP MCP endpoint
-(`/mcp`). The MCP tools are unchanged; tokens see the workspaces their user can.
+(`/v1/mcp`). The MCP tools are unchanged; tokens see the workspaces their user can.
 
 ## Deleting a user (owner only)
 

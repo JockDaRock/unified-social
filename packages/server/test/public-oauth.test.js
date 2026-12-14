@@ -8,14 +8,20 @@ import { createMockHttp } from "../../../test-support/mock-http.js";
 import { on } from "../../../test-support/intercept.js";
 import { makeUser, bearer } from "../../../test-support/users.js";
 
-const PUB = "https://social.example.com";
+const PUB = "https://social.example.com/v1/unified-social";
+const UI = "https://www.example.com/analytics/unified-social";
 const host = "127.0.0.1:4777";
 const A = "https://api.x.com";
 let ctx, app, inet, mock, owner;
 
 beforeEach(async () => {
   ctx = openContext({ dataDir: fs.mkdtempSync(path.join(os.tmpdir(), "us-puboauth-")) });
-  ctx.config.internet = { enabled: true, publicUrl: PUB, trustedProxies: ["127.0.0.1"] };
+  ctx.config.internet = {
+    enabled: true,
+    publicUrl: PUB,
+    uiUrl: UI,
+    trustedProxies: ["127.0.0.1"],
+  };
   mock = createMockHttp();
   app = await buildServer({ ctx, fetch: mock.fetch });
   inet = await buildServer({ ctx, services: app.svc, internet: ctx.config.internet });
@@ -63,7 +69,7 @@ async function ownerSession() {
 describe("OAuth through the public (internet-mode) address", () => {
   it("lists the public redirect URI next to the loopback one (none for TikTok)", async () => {
     const x = (await app.inject({ url: "/v1/setup/platforms/x", headers: owner })).json();
-    expect(x.app.redirectUri).toBe("http://127.0.0.1:4777/oauth/x/callback");
+    expect(x.app.redirectUri).toBe("http://127.0.0.1:4777/v1/oauth/x/callback");
     expect(x.publicRedirectUri).toBe(`${PUB}/oauth/x/callback`);
     const yt = (await app.inject({ url: "/v1/setup/platforms/youtube", headers: owner })).json();
     expect(yt.publicRedirectUri).toBe(`${PUB}/oauth/youtube/callback`);
@@ -78,7 +84,18 @@ describe("OAuth through the public (internet-mode) address", () => {
 
   it("the signed-in owner connects X end to end on the public address", async () => {
     const s = await ownerSession();
-    const start = await remote("POST", "/v1/oauth/x/start", s);
+    const preflight = await remote("OPTIONS", "/v1/oauth/x/start", {
+      origin: new URL(UI).origin,
+      "access-control-request-method": "POST",
+      "access-control-request-headers": "content-type,x-csrf-token",
+    });
+    expect(preflight.statusCode).toBe(204);
+    expect(preflight.headers["access-control-allow-origin"]).toBe(new URL(UI).origin);
+    expect(preflight.headers["access-control-allow-credentials"]).toBe("true");
+    const start = await remote("POST", "/v1/oauth/x/start", {
+      ...s,
+      origin: new URL(UI).origin,
+    });
     expect(start.statusCode).toBe(200);
     expect(start.json().redirectUri).toBe(`${PUB}/oauth/x/callback`);
     const au = new URL(start.json().authorizeUrl);
@@ -93,10 +110,10 @@ describe("OAuth through the public (internet-mode) address", () => {
     // The platform sends the browser back without our cookie (cross-site); the state is the proof.
     const cb = await remote(
       "GET",
-      `/oauth/x/callback?state=${au.searchParams.get("state")}&code=C`,
+      `/v1/oauth/x/callback?state=${au.searchParams.get("state")}&code=C`,
     );
     expect(cb.statusCode).toBe(302);
-    expect(cb.headers.location).toMatch(new RegExp(`^${PUB}/#/setup/x\\?discovery=`));
+    expect(cb.headers.location).toMatch(new RegExp(`^${UI}/#/setup/x\\?discovery=`));
     expect(tok[0].body.redirect_uri).toBe(`${PUB}/oauth/x/callback`);
   });
 
@@ -104,10 +121,11 @@ describe("OAuth through the public (internet-mode) address", () => {
     const local = (
       await app.inject({ method: "POST", url: "/v1/oauth/x/start", headers: owner })
     ).json();
-    expect(local.redirectUri).toBe("http://127.0.0.1:4777/oauth/x/callback");
+    expect(local.redirectUri).toBe("http://127.0.0.1:4777/v1/oauth/x/callback");
     const state = new URL(local.authorizeUrl).searchParams.get("state");
-    const cross = await remote("GET", `/oauth/x/callback?state=${state}&code=C`);
+    const cross = await remote("GET", `/v1/oauth/x/callback?state=${state}&code=C`);
     expect(cross.statusCode).toBe(302);
+    expect(cross.headers.location).toMatch(new RegExp(`^${UI}/#/setup/x\\?error=`));
     expect(decodeURIComponent(cross.headers.location)).toContain(
       "different Unified Social address",
     );
@@ -128,6 +146,6 @@ describe("OAuth through the public (internet-mode) address", () => {
     const tt = await remote("POST", "/v1/oauth/tiktok/start", s);
     expect(tt.statusCode).toBe(403);
     expect(tt.json().message).toMatch(/SSH tunnel/);
-    expect((await remote("GET", "/oauth/tiktok/callback?state=a&code=b")).statusCode).toBe(403);
+    expect((await remote("GET", "/v1/oauth/tiktok/callback?state=a&code=b")).statusCode).toBe(403);
   });
 });
