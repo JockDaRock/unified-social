@@ -21,7 +21,8 @@ import { lanBanner, lanOptions } from "./lan.js";
 import { parseArgs } from "./args.js";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const DEFAULT_WEB_DIR = path.resolve(here, "../../web/dist");
+// `npm run build` writes the local dashboard here (repo root build/local/web).
+const DEFAULT_WEB_DIR = path.resolve(here, "../../../build/local/web");
 
 const HELP = `Unified Social (local-first)
 

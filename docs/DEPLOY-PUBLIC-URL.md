@@ -55,9 +55,9 @@ sudo -u unified env HOME=/opt/unified-social npm ci --no-audit --no-fund
 sudo -u unified env HOME=/opt/unified-social npm run build
 ```
 
-`npm run build` writes the web UI to `packages/web/dist`. The CLI serves that directory
-(`UNIFIED_SOCIAL_WEB_DIR` can override it; the default is `packages/web/dist` relative to the
-CLI package). `HOME=/opt/unified-social` keeps npm’s cache out of `/root`, as in
+`npm run build` writes the web UI to `build/local/web`. The CLI serves that directory
+(`UNIFIED_SOCIAL_WEB_DIR` can override it; the default is `build/local/web` at the repository
+root). `HOME=/opt/unified-social` keeps npm’s cache out of `/root`, as in
 [`SERVER.md`](SERVER.md).
 
 The command you will run from here on is:
@@ -136,7 +136,8 @@ port 4777. Do not put that link on the internet; the internet listener refuses t
 Internet mode is off until you turn it on. It is a **third listener**, default
 `127.0.0.1:4781`. It requires:
 
-- an `https://` public URL at the site root (no path), for example `https://social.example.com`
+- an `https://` public URL without credentials, a query or a fragment. On a single host use the
+  site root, for example `https://social.example.com`, because the dashboard is served at `/`
 - HTTPS, either from a trusted reverse proxy / tunnel or from `tlsCertFile` + `tlsKeyFile`
 - if you are not using certificate files, a non-empty `trustedProxies` list so
   `X-Forwarded-Proto: https` from the proxy is trusted (the default is `127.0.0.1` and `::1`,
@@ -146,9 +147,11 @@ Internet mode is off until you turn it on. It is a **third listener**, default
 The recommended way on a server is the environment variable
 `UNIFIED_SOCIAL_INTERNET_URL=https://social.example.com`. `applyInternetEnv` (in
 `packages/server/src/standby.js`) turns internet mode **on for that process**, sets
-`publicUrl` to the URL’s origin, and does not depend on a `config.json` copied from another
-machine. Optional: `UNIFIED_SOCIAL_INTERNET_PORT` overrides the listen port (still 1024–65535,
-and not 4777 or 4780).
+`publicUrl` to that URL (a path prefix such as `https://api.example.com/v1/unified-social` is
+kept, for gateways that route by path), and does not depend on a `config.json` copied from
+another machine. Optional: `UNIFIED_SOCIAL_INTERNET_PORT` overrides the listen port (still
+1024–65535, and not 4777 or 4780); `UNIFIED_SOCIAL_UI_URL` sets a separately hosted dashboard
+(see [`DEPLOY-CISCO-DEVNET.md`](DEPLOY-CISCO-DEVNET.md)).
 
 You can instead set `config.internet` (see [`config.example.json`](config.example.json)) or,
 from the local listener only, `PUT /v1/network/internet` / Manage → Network access → Internet
@@ -189,6 +192,29 @@ WantedBy=multi-user.target
 ```
 
 `--no-open` skips opening a browser. `--no-lan` keeps the LAN listener off.
+
+Alternatively, keep the server's settings in an environment file in the repository checkout,
+like every other build target. Create `deploy/environments/production.env` (gitignored):
+
+```sh
+UNIFIED_SOCIAL_TARGET=single-host
+UNIFIED_SOCIAL_INTERNET_URL=https://social.example.com
+```
+
+Optional lines: `UNIFIED_SOCIAL_TRUSTED_PROXIES` (default `127.0.0.1,::1`, right when the proxy
+or tunnel runs on this machine). `UNIFIED_SOCIAL_UI_URL` is rejected for this target; the server
+serves the dashboard itself.
+
+Run `npm run build -- deploy/environments/production.env` **on the server, in
+`/opt/unified-social/app`** instead of the plain `npm run build` in section 3. It writes
+`build/production/web` and `build/production/unified-social.env`, which sets
+`UNIFIED_SOCIAL_INTERNET_URL`, `UNIFIED_SOCIAL_TRUSTED_PROXIES` and `UNIFIED_SOCIAL_WEB_DIR`
+(an absolute path to `build/production/web`, so don't build on another machine and copy it).
+Replace the `UNIFIED_SOCIAL_INTERNET_URL` line in the unit with:
+
+```ini
+EnvironmentFile=/opt/unified-social/app/build/production/unified-social.env
+```
 
 ```bash
 systemctl daemon-reload
@@ -234,12 +260,12 @@ is no built-in TOTP yet, so this is recommended if you can use it ([`NETWORK.md`
 
 If you turn Access on, add **bypasses** for:
 
-- `/oauth/*/callback` — platform OAuth must be able to return to your `publicUrl`
-- `/m/*` — public media links. Instagram’s servers download uploaded images (and some videos)
+- `/v1/oauth/*/callback` — platform OAuth must be able to return to your `publicUrl`
+- `/v1/m/*` — public media links. Instagram’s servers download uploaded images (and some videos)
   from here during publish. Each link is signed, expires within hours, and is revoked once
   Instagram has the file. See [`MEDIA.md`](MEDIA.md#public-media-links-instagram).
 
-Also: keep Bot Fight / WAF rules from challenging `/m/*` (Meta’s fetcher cannot solve
+Also: keep Bot Fight / WAF rules from challenging `/v1/m/*` (Meta’s fetcher cannot solve
 challenges), and do not add cache rules for it (responses are `Cache-Control: private, no-store`).
 
 ## 9. Option B: Caddy or nginx with TLS
@@ -304,9 +330,9 @@ From your laptop:
 # Health: should be "status":"ok", "via":"internet", "standby":false
 curl -sS https://social.example.com/v1/health
 
-# MCP without a token: POST should be 401. (GET /mcp is 405; the endpoint is POST-only.)
+# MCP without a token: POST should be 401. (GET /v1/mcp is 405; the endpoint is POST-only.)
 curl -sS -o /dev/null -w "%{http_code}\n" -X POST -H "content-type: application/json" -d "{}" \
-  https://social.example.com/mcp
+  https://social.example.com/v1/mcp
 ```
 
 Open `https://social.example.com` in a browser. You should see the sign-in page. Sign in as
@@ -332,21 +358,21 @@ The public form is `https://social.example.com` + the connector’s callback pat
 (`publicRedirectUriFor` in `packages/server/src/services/index.js`). Connecting accounts from
 the public URL is **owner-only**.
 
-| Connector                                            | Loopback URI (port 4777, or 4778 for Instagram Login)                                                           | Public URI (internet mode)                                                                                                                                                                                                          |
-| ---------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| X                                                    | `http://127.0.0.1:4777/oauth/x/callback`                                                                        | `https://social.example.com/oauth/x/callback`                                                                                                                                                                                       |
-| Meta (Facebook Login / Instagram via a Page)         | `http://localhost:4777/oauth/meta/callback` (127.0.0.1 is also allowed)                                         | `https://social.example.com/oauth/meta/callback`                                                                                                                                                                                    |
-| Instagram Login                                      | `https://localhost:4778/oauth/instagram_login/callback`                                                         | `https://social.example.com/oauth/instagram_login/callback`                                                                                                                                                                         |
-| YouTube                                              | `http://127.0.0.1:4777/oauth/youtube/callback` (optional alias: `http://localhost:4777/oauth/youtube/callback`) | `https://social.example.com/oauth/youtube/callback`                                                                                                                                                                                 |
-| LinkedIn (personal)                                  | `http://localhost:4777/oauth/linkedin/callback`                                                                 | `https://social.example.com/oauth/linkedin/callback`                                                                                                                                                                                |
-| LinkedIn Pages (Community Management API)            | `http://localhost:4777/oauth/linkedin_cma/callback`                                                             | `https://social.example.com/oauth/linkedin_cma/callback`                                                                                                                                                                            |
-| TikTok Accounts API (comments and official insights) | not used — this connector is **public HTTPS only**                                                              | `https://social.example.com/oauth/tiktok_business/callback/` (trailing slash required)                                                                                                                                              |
-| TikTok Login Kit (draft publishing)                  | `http://127.0.0.1:4777/oauth/tiktok/callback` **only**                                                          | **None.** Desktop Login Kit does not accept a public HTTPS redirect (`redirect.publicOk: false`). Connect it through an SSH tunnel to port 4777 (open `http://127.0.0.1:4777` after `ssh -L 4777:127.0.0.1:4777 user@your-server`). |
+| Connector                                            | Loopback URI (port 4777, or 4778 for Instagram Login)                                                                 | Public URI (internet mode)                                                                                                                                                                                                          |
+| ---------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| X                                                    | `http://127.0.0.1:4777/v1/oauth/x/callback`                                                                           | `https://social.example.com/v1/oauth/x/callback`                                                                                                                                                                                    |
+| Meta (Facebook Login / Instagram via a Page)         | `http://localhost:4777/v1/oauth/meta/callback` (127.0.0.1 is also allowed)                                            | `https://social.example.com/v1/oauth/meta/callback`                                                                                                                                                                                 |
+| Instagram Login                                      | `https://localhost:4778/v1/oauth/instagram_login/callback`                                                            | `https://social.example.com/v1/oauth/instagram_login/callback`                                                                                                                                                                      |
+| YouTube                                              | `http://127.0.0.1:4777/v1/oauth/youtube/callback` (optional alias: `http://localhost:4777/v1/oauth/youtube/callback`) | `https://social.example.com/v1/oauth/youtube/callback`                                                                                                                                                                              |
+| LinkedIn (personal)                                  | `http://localhost:4777/v1/oauth/linkedin/callback`                                                                    | `https://social.example.com/v1/oauth/linkedin/callback`                                                                                                                                                                             |
+| LinkedIn Pages (Community Management API)            | `http://localhost:4777/v1/oauth/linkedin_cma/callback`                                                                | `https://social.example.com/v1/oauth/linkedin_cma/callback`                                                                                                                                                                         |
+| TikTok Accounts API (comments and official insights) | not used — this connector is **public HTTPS only**                                                                    | `https://social.example.com/v1/oauth/tiktok_business/callback/` (trailing slash required)                                                                                                                                           |
+| TikTok Login Kit (draft publishing)                  | `http://127.0.0.1:4777/v1/oauth/tiktok/callback` **only**                                                             | **None.** Desktop Login Kit does not accept a public HTTPS redirect (`redirect.publicOk: false`). Connect it through an SSH tunnel to port 4777 (open `http://127.0.0.1:4777` after `ssh -L 4777:127.0.0.1:4777 user@your-server`). |
 
-**Public media:** `GET`/`HEAD https://social.example.com/m/<linkId>.<expiry>.<signature>/<name>`
+**Public media:** `GET`/`HEAD https://social.example.com/v1/m/<linkId>.<expiry>.<signature>/<name>`
 is served **only** by the internet listener, with no sign-in, so Instagram can fetch uploads at
 publish time. See [`MEDIA.md`](MEDIA.md#public-media-links-instagram) and the Access bypass in
-section 8. Local and LAN listeners return 404 for `/m/…`.
+section 8. Local and LAN listeners return 404 for `/v1/m/…`.
 
 Platform caveats (approval, billing, drafts) are in the [README](../README.md#platform-caveats)
 and [`PLATFORM-NOTES.md`](PLATFORM-NOTES.md). Per-platform setup guides:
@@ -367,7 +393,7 @@ On the internet listener, **agent keys are refused by default**. Use a **persona
 A token’s effective access is `scopes ∩ your current role` on every request. Prefer short
 expiries and narrow scopes. Revoke stops it at once.
 
-`POST https://social.example.com/mcp` is Streamable HTTP MCP. The mcp-remote pattern is the
+`POST https://social.example.com/v1/mcp` is Streamable HTTP MCP. The mcp-remote pattern is the
 same as in [`NETWORK.md`](NETWORK.md#client-configs), but with the public URL and a personal
 token (no local CA):
 
@@ -379,7 +405,7 @@ token (no local CA):
       "args": [
         "-y",
         "mcp-remote@0.15.2",
-        "https://social.example.com/mcp",
+        "https://social.example.com/v1/mcp",
         "--header",
         "Authorization:${AUTH_HEADER}"
       ],
@@ -480,6 +506,9 @@ sudo -u unified env HOME=/opt/unified-social npm run build
 systemctl restart unified-social
 ```
 
+If the unit uses the `EnvironmentFile` from section 7, rebuild that environment instead:
+`npm run build -- deploy/environments/production.env`.
+
 `start` backs up the database first if a migration is pending. Then confirm
 `curl -sS https://social.example.com/v1/health` and the journal.
 
@@ -490,7 +519,7 @@ If you deploy from a git bundle instead of `git pull` from a remote, see
 
 | Symptom                                                   | What to check                                                                                                                                                                                           |
 | --------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Journal has no “Internet mode … (listening)” line         | `UNIFIED_SOCIAL_INTERNET_URL` is missing or not `https://…` at the site root. The URL is applied in memory from the environment.                                                                        |
+| Journal has no “Internet mode … (listening)” line         | `UNIFIED_SOCIAL_INTERNET_URL` is missing or not `https://…`. The URL is applied in memory from the environment.                                                                                         |
 | `internet_not_configured` / `https_required`              | `publicUrl` is not a valid https origin, or the proxy is not sending `X-Forwarded-Proto: https` from an address in `trustedProxies`.                                                                    |
 | `forbidden_host` / `forbidden_origin`                     | The request Host or Origin does not match `https://social.example.com`.                                                                                                                                 |
 | `proxied_to_local_port` on 4777                           | The tunnel or proxy is pointed at 4777. Move it to **4781**.                                                                                                                                            |
@@ -499,7 +528,7 @@ If you deploy from a git bundle instead of `git pull` from a remote, see
 | `403` creating a password-reset link from the public site | Expected: that route is local-only. Use SSH and port 4777 (section 14).                                                                                                                                 |
 | TikTok Login Kit “public redirect required” or `pc_only`  | Connect Desktop Login Kit through the SSH tunnel to 4777. TikTok Accounts API must be connected from `https://social.example.com`.                                                                      |
 | MCP `401` with an agent key                               | On the internet listener, use a personal `usp_…` token unless you deliberately set `allowAgentKeys`.                                                                                                    |
-| Instagram publish cannot fetch the image                  | Internet mode must be on with an https `publicUrl`, and `/m/*` must be reachable without Access/WAF challenges or caching.                                                                              |
+| Instagram publish cannot fetch the image                  | Internet mode must be on with an https `publicUrl`, and `/v1/m/*` must be reachable without Access/WAF challenges or caching.                                                                           |
 | Two servers both publishing                               | Only one process should run without standby. Set `UNIFIED_SOCIAL_STANDBY=1` (or `start --standby`) on the other.                                                                                        |
 
 ```bash

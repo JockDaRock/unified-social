@@ -7,7 +7,7 @@ service on your own computer: start it from the command line and the UI opens in
 - Plain JavaScript (ESM) on Node.js 22. No TypeScript.
 - Local REST API (`/v1`) on 127.0.0.1 with token auth and an OpenAPI spec.
 - MCP server over stdio so local AI agents (Claude Desktop, Cursor, etc.) can drive it, plus
-  Streamable HTTP MCP at `/mcp`.
+  Streamable HTTP MCP at `/v1/mcp`.
 - Optional **network mode** (off by default): use the UI and MCP from other devices on your LAN.
 - Optional **internet mode** (off by default): sign-in and personal tokens behind your own HTTPS
   hostname.
@@ -124,7 +124,7 @@ Contact the maintainer privately first.
   above).
 - **MCP**: agents can read and propose, set a post's publish option and time, and tag campaigns.
   They can't approve, publish, send or delete campaigns. Use stdio (`unified-social mcp`) or
-  HTTP (`/mcp`, with a workspace agent key).
+  HTTP (`/v1/mcp`, with a workspace agent key).
 - **Users & roles**: invite teammates as Viewer, Editor, Publisher or Admin per workspace.
   See [docs/USERS-AND-ROLES.md](docs/USERS-AND-ROLES.md).
 
@@ -135,7 +135,10 @@ OpenAPI: [`docs/openapi.json`](docs/openapi.json), also served live at `/v1/open
 
 To run Unified Social on a server at `https://social.example.com` (Cloudflare Tunnel or a
 Caddy/nginx reverse proxy), follow [`docs/DEPLOY-PUBLIC-URL.md`](docs/DEPLOY-PUBLIC-URL.md).
-The server layout and cutover notes are in [`docs/SERVER.md`](docs/SERVER.md).
+The server layout and cutover notes are in [`docs/SERVER.md`](docs/SERVER.md). For a dashboard
+on S3/CloudFront with the API in Kubernetes behind a gateway, see
+[`docs/DEPLOY-CISCO-DEVNET.md`](docs/DEPLOY-CISCO-DEVNET.md). Every build reads one file in
+`deploy/environments/` and writes to `build/<env>/`.
 
 ## Run it
 

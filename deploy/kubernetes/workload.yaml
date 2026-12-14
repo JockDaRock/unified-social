@@ -1,0 +1,98 @@
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: unified-social-data
+spec:
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      storage: 10Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: unified-social
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: unified-social
+  template:
+    metadata:
+      labels:
+        app: unified-social
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: unified-social
+          image: ${UNIFIED_SOCIAL_IMAGE}
+          imagePullPolicy: IfNotPresent
+          envFrom:
+            - configMapRef:
+                name: unified-social-environment
+          env:
+            - name: UNIFIED_SOCIAL_INTERNET_BIND_HOST
+              value: 0.0.0.0
+            - name: UNIFIED_SOCIAL_INTERNET_PORT
+              value: "4781"
+            - name: UNIFIED_SOCIAL_WEB_DIR
+              value: /app/empty-ui
+          ports:
+            - name: http
+              containerPort: 4781
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+            readOnlyRootFilesystem: true
+          volumeMounts:
+            - name: data
+              mountPath: /data
+            - name: tmp
+              mountPath: /tmp
+          readinessProbe:
+            exec:
+              command:
+                - node
+                - -e
+                - >-
+                  const http=require('node:http');const host=new URL(process.env.UNIFIED_SOCIAL_INTERNET_URL).host;http.get({hostname:'127.0.0.1',port:4781,path:'/v1/health',headers:{host,'x-forwarded-proto':'https'}},r=>process.exit(r.statusCode===200?0:1)).on('error',()=>process.exit(1))
+            initialDelaySeconds: 10
+            periodSeconds: 10
+          livenessProbe:
+            exec:
+              command:
+                - node
+                - -e
+                - >-
+                  const http=require('node:http');const host=new URL(process.env.UNIFIED_SOCIAL_INTERNET_URL).host;http.get({hostname:'127.0.0.1',port:4781,path:'/v1/health',headers:{host,'x-forwarded-proto':'https'}},r=>process.exit(r.statusCode===200?0:1)).on('error',()=>process.exit(1))
+            initialDelaySeconds: 30
+            periodSeconds: 30
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: unified-social-data
+        - name: tmp
+          emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: unified-social
+spec:
+  selector:
+    app: unified-social
+  ports:
+    - name: http
+      port: 80
+      targetPort: 4781

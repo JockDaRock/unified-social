@@ -1,0 +1,23 @@
+# Filled from deploy/environments/<name>.env by `npm run build`. Host and path come from
+# UNIFIED_SOCIAL_INTERNET_URL; the public prefix is rewritten to the service's internal /v1.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: unified-social
+  annotations:
+    nginx.ingress.kubernetes.io/use-regex: "true"
+    nginx.ingress.kubernetes.io/rewrite-target: /v1/$2
+    nginx.ingress.kubernetes.io/proxy-body-size: "4g"
+spec:
+  ingressClassName: nginx
+  rules:
+    - host: ${API_HOST}
+      http:
+        paths:
+          - path: ${API_PATH_REGEX}(/|$)(.*)
+            pathType: ImplementationSpecific
+            backend:
+              service:
+                name: unified-social
+                port:
+                  name: http

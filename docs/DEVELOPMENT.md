@@ -22,9 +22,11 @@ npm install          # installs all workspaces
 npm test             # Vitest smoke tests
 npm run lint         # ESLint
 npm run format:check # Prettier
-npm start            # builds the web UI, then runs `unified-social start` (opens the browser)
+npm start            # builds the web UI into build/local/web, then runs `unified-social start`
 npm run serve        # start without rebuilding the UI
 ```
+
+For a clean, isolated, copy/paste procedure that boots the dashboard, API, OAuth callbacks, HTTP MCP, jobs and scheduler together, see [Local debugging](LOCAL-DEBUGGING.md).
 
 The CLI directly:
 
@@ -89,8 +91,8 @@ Approving, scheduling, publishing, sending replies, connecting accounts, managin
 changing settings are owner-only and stay in the UI (`403 owner_only`). The legacy
 `config.agentToken` is the Default workspace's key, so existing MCP configs keep working.
 
-**HTTP MCP.** The service also serves Streamable HTTP MCP at `POST /mcp`
-(`http://127.0.0.1:4777/mcp`, and on the LAN listener in network mode). Send
+**HTTP MCP.** The service also serves Streamable HTTP MCP at `POST /v1/mcp`
+(`http://127.0.0.1:4777/v1/mcp`, and on the LAN listener in network mode). Send
 `Authorization: Bearer <workspace agent key>`. It is stateless, and one key means one workspace.
 Each request builds the same MCP server as stdio (`handleStreamableHttp` in
 `@unified-social/mcp`), whose API client calls the app's own `/v1` through `app.inject`, so the
@@ -263,7 +265,7 @@ data and default to `is_own=0`; drafts and vault secrets are untouched
 - `packages/server/src/local-tls.js` makes a self-signed `localhost` certificate (no new
   dependencies; DER is built by hand and signed with `node:crypto`), keeps it in the vault under
   `local-tls:localhost:key|cert`, and runs the https listener on port + 1 that only redirects
-  `/oauth/instagram_login/callback` to the http callback. It starts when an https connector's app
+  `/v1/oauth/instagram_login/callback` to the http callback. It starts when an https connector's app
   is configured (at startup or on Connect); failures are reported in the wizard, never fatal.
 - `POST /v1/oauth/:connector/redirect-url {url}` finishes a login from a pasted redirected URL
   (path, port and host are checked; the state check is the same as the callback's).
@@ -438,18 +440,22 @@ packages/
               brightdata/ (Web Scraper API client for Trends and Influencers)
   ai/         optional AI (off by default): openai-, anthropic- and ollama-style endpoints
   server/     Fastify API on 127.0.0.1: token auth, Host/Origin checks, OpenAPI 3.1, static UI,
-              optional LAN listener (network mode) and HTTP MCP at /mcp
+              optional LAN listener (network mode) and HTTP MCP at /v1/mcp
   web/        React (.jsx) + Vite UI, built from the approved mockups (plain CSS, no UI framework)
   mcp/        MCP server (official @modelcontextprotocol/sdk) over stdio and Streamable HTTP,
               calling the local API
-  cli/        `unified-social` bin: start | token | mcp | help
+  cli/        `unified-social` bin: start | token | mcp | verify-data | backup | owner-login | help
+deploy/       build inputs: environments/*.env (local.env is the default), kubernetes/*.yaml
+              templates, docker/Dockerfile (see LOCAL-DEBUGGING.md, DEPLOY-*.md)
+build/        output of `npm run build` (gitignored): build/<env>/web and per-target files
 docs/         this guide, SETUP-WIZARD.md, PLATFORM-NOTES.md, openapi.json
-scripts/      openapi.js (npm run openapi regenerates docs/openapi.json)
+scripts/      build.js + deploy-config.js (npm run build), openapi.js (npm run openapi
+              regenerates docs/openapi.json), snapshot-for-transfer.js, check-transfer.js
 ```
 
 Rules: the UI and MCP only talk to `/v1` (so a future React Native client can reuse it). Only
 `server` exposes HTTP, and it binds to loopback only (`localhost`, so both 127.0.0.1 and ::1,
-falling back to 127.0.0.1), except the opt-in network-mode listener (docs/NETWORK.md). OAuth callbacks are served outside `/v1` at `/oauth/<connector>/callback`. New tables are added as new files in
+falling back to 127.0.0.1), except the opt-in network-mode listener (docs/NETWORK.md). OAuth callbacks are served under `/v1` at `/v1/oauth/<connector>/callback`, authorized by their one-time state rather than a session. New tables are added as new files in
 `packages/core/src/migrations/NNN_name.sql`; never edit an applied migration.
 
 ## Web UI

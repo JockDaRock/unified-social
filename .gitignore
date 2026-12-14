@@ -22,3 +22,10 @@ backups/
 *.tar
 /media/
 .unified-social*
+
+# Build output of `npm run build` (build/<env>/). Real environment files are local copies of
+# deploy/environments/example.env and are never committed.
+/build/
+deploy/environments/*.env
+!deploy/environments/example.env
+!deploy/environments/local.env

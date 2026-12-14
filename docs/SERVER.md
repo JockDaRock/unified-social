@@ -31,7 +31,7 @@ your HTTPS proxy or tunnel):
   at it by mistake can't become an owner shortcut. Reach it with an SSH tunnel:
   `ssh -L 4777:127.0.0.1:4777 user@your-server`, then open `http://127.0.0.1:4777`.
 - `127.0.0.1:4781` internet mode (turned on by `UNIFIED_SOCIAL_INTERNET_URL=https://social.example.com`
-  in the unit, not by config.json): HTTPS via the trusted local proxy only, Host and Origin
+  in the unit or its `EnvironmentFile`, not by config.json): HTTPS via the trusted local proxy only, Host and Origin
   must be `social.example.com`, sign-in (password + `__Host-` Secure cookie + CSRF) or personal
   tokens only. Owner token, agent keys, pairing and PC-only settings are refused.
 - `127.0.0.1:4778` the local https helper for Instagram Login's `https://localhost:4778` redirect.
@@ -78,10 +78,10 @@ A typical setup is a remotely managed Cloudflare Tunnel with one public hostname
 paste it into chat).
 
 You can add an extra layer such as Cloudflare Access (email one-time PIN) on the public
-hostname. If you do, add a bypass for `/oauth/*/callback` so platform sign-ins can return, and
-for `/m/*` (public media links: Instagram's servers download uploaded images and videos from
+hostname. If you do, add a bypass for `/v1/oauth/*/callback` so platform sign-ins can return, and
+for `/v1/m/*` (public media links: Instagram's servers download uploaded images and videos from
 there; each link is signed, expires within hours and is revoked once Instagram has the file, see
-docs/MEDIA.md). Keep bot-fight / WAF rules from challenging `/m/*` (Meta's fetcher can't solve
+docs/MEDIA.md). Keep bot-fight / WAF rules from challenging `/v1/m/*` (Meta's fetcher can't solve
 challenges), and don't add cache rules for it (responses are `no-store`).
 
 ## Updating the code
@@ -94,6 +94,9 @@ sudo -u unified env HOME=/opt/unified-social npm ci --no-audit --no-fund
 sudo -u unified env HOME=/opt/unified-social npm run build
 systemctl restart unified-social          # start backs the DB up first if a migration is pending
 ```
+
+If the unit loads `build/<env>/unified-social.env` ([`DEPLOY-PUBLIC-URL.md`](DEPLOY-PUBLIC-URL.md#7-systemd-unit)),
+build with `npm run build -- deploy/environments/<env>.env` instead.
 
 ## Cutover runbook (the server takes over the schedule)
 
