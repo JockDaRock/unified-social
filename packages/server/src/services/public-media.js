@@ -33,7 +33,10 @@ export const PUBLIC_LINK_DEFAULTS = Object.freeze({
   ttlMinutes: 360,
   graceMinutes: 15,
   rateLimitPerMinute: 600,
-  instagramVideo: "auto", // auto: link for Instagram Login accounts, resumable upload for Facebook Login; link: always link
+  // auto: a public link whenever public hosting is available, except for apps on Facebook Login for
+  //   Business (the only login that may use the resumable upload); link: always a link;
+  //   upload: the resumable upload for Facebook Login accounts (Instagram Login always uses a link).
+  instagramVideo: "auto",
 });
 const TOKEN_RE = /^([a-f0-9]{32})\.(\d{9,11})\.([A-Za-z0-9_-]{43})$/;
 const IG_IMAGE_MAX_BYTES = 8 * 1024 * 1024;
@@ -88,7 +91,8 @@ export function createPublicMediaService({
       ttlMinutes: clamp(c.ttlMinutes, 15, 24 * 60, PUBLIC_LINK_DEFAULTS.ttlMinutes),
       graceMinutes: clamp(c.graceMinutes, 0, 120, PUBLIC_LINK_DEFAULTS.graceMinutes),
       rateLimitPerMinute: clamp(c.rateLimitPerMinute, 10, 100_000, 600),
-      instagramVideo: c.instagramVideo === "link" ? "link" : "auto",
+      instagramVideo:
+        c.instagramVideo === "link" || c.instagramVideo === "upload" ? c.instagramVideo : "auto",
     };
   }
 
@@ -351,13 +355,19 @@ export function createPublicMediaService({
   /**
    * Instagram: swap uploaded media for public links right before the containers are created.
    * Images always (PNG -> JPEG); videos for Instagram Login accounts (no resumable upload there)
-   * or when media.publicLinks.instagramVideo is "link"; Facebook Login videos otherwise keep the
+   * and, when public hosting is available, for plain Facebook Login accounts too (the resumable
+   * upload only works for Facebook Login for Business apps). Facebook Login for Business keeps the
+   * resumable upload unless media.publicLinks.instagramVideo is "link"; "upload" forces it for
+   * every Facebook Login account. `forceLink` is the publisher's fallback after a rejected
    * resumable upload. Items with a public URL are left alone.
    * @param {object[]} items resolved media ({ mediaId, path, ... })
-   * @param {{ variantId?: number, connector?: string }} o
+   * @param {{ variantId?: number, connector?: string, loginForBusiness?: boolean, forceLink?: boolean }} o
    * @returns {{ media: object[], linkIds: string[] }}
    */
-  function prepareInstagram(items, { variantId = null, connector } = {}) {
+  function prepareInstagram(
+    items,
+    { variantId = null, connector, loginForBusiness = false, forceLink = false } = {},
+  ) {
     const igLogin = connector === "instagram_login";
     const linkIds = [];
     const out = [];
@@ -389,7 +399,9 @@ export function createPublicMediaService({
           out.push({ ...withoutPath(m), url: l.url, mimeType: "image/jpeg" });
           continue;
         }
-        const useLink = igLogin || (settings().instagramVideo === "link" && available());
+        const mode = settings().instagramVideo;
+        const wantsLink = forceLink || mode === "link" || (mode === "auto" && !loginForBusiness);
+        const useLink = igLogin || (wantsLink && available());
         if (!useLink) {
           out.push(m);
           continue;

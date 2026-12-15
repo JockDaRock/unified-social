@@ -1,5 +1,6 @@
 import { describe, it, expect, afterEach } from "vitest";
 import { createHttp, redactUrl, ProviderError, createPkcePair } from "../src/index.js";
+import { trimErrorBody } from "../src/lib/http.js";
 import { createMockHttp } from "../../../test-support/mock-http.js";
 import crypto from "node:crypto";
 
@@ -37,6 +38,55 @@ describe("http layer", () => {
     expect(err).toMatchObject({ kind: "rate_limit", retryAfterSec: 30, status: 429 });
     expect(calls[0]).toMatchObject({ provider: "p", operation: "op", status: 429 });
     expect(calls[0].url).not.toContain("=T");
+  });
+
+  it("keeps a trimmed, token-free copy of the platform's error body on the error and in onCall", async () => {
+    mock = createMockHttp();
+    const calls = [];
+    const http = createHttp({ fetch: mock.fetch, onCall: (c) => calls.push(c) });
+    const pool = mock.origin("https://api.example");
+    pool.intercept({ path: "/bad" }).reply(400, {
+      error: {
+        message: "Invalid parameter",
+        code: 100,
+        access_token: "EAAB" + "z".repeat(40),
+        fbtrace_id: "AbC123",
+      },
+    });
+    const err = await http
+      .request({ provider: "p", operation: "op", url: "https://api.example/bad" })
+      .catch((e) => e);
+    expect(err.message).toBe("p op failed with HTTP 400");
+    expect(err.responseBody).toContain("Invalid parameter");
+    expect(err.responseBody).toContain("fbtrace_id");
+    expect(err.responseBody).not.toMatch(/EAAB|zzzz/);
+    expect(calls[0].responseBody).toBe(err.responseBody);
+    // A successful call carries no body in the audit info.
+    pool.intercept({ path: "/ok" }).reply(200, { fine: true });
+    await http.request({ provider: "p", operation: "op", url: "https://api.example/ok" });
+    expect(calls[1].responseBody).toBeUndefined();
+    // Non-JSON bodies are kept too.
+    pool.intercept({ path: "/html" }).reply(502, "<html>Bad gateway</html>");
+    const e2 = await http
+      .request({ provider: "p", operation: "op", url: "https://api.example/html" })
+      .catch((e) => e);
+    expect(e2.responseBody).toContain("Bad gateway");
+  });
+
+  it("trimErrorBody masks secrets and caps the length", () => {
+    expect(trimErrorBody(null)).toBeNull();
+    expect(trimErrorBody({})).toBeNull();
+    const t = trimErrorBody({
+      message: "Bearer abcdefghijklmnop and access_token=SECRETVALUE&x=1",
+      refresh_token: "r1",
+      client_secret: "s1",
+      nested: { Authorization: "OAuth abcdefghijklmnop" },
+    });
+    expect(t).not.toMatch(/abcdefghijklmnop|SECRETVALUE|"r1"|"s1"/);
+    expect(t).toContain("REDACTED");
+    const long = trimErrorBody({ message: "x".repeat(5000) });
+    expect(long.length).toBeLessThanOrEqual(503);
+    expect(long.endsWith("...")).toBe(true);
   });
 
   it("maps network failures to kind=network (no real network: MockAgent blocks it)", async () => {
