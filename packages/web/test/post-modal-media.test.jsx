@@ -349,8 +349,18 @@ describe("media helpers", () => {
     );
     expect(mediaIssues("x", [img({ size: 6 * 1024 * 1024 })])[0]).toMatch(/5 MB/);
     expect(mediaIssues("x", [img({ size: 6 * 1024 * 1024, mimeType: "image/gif" })])).toEqual([]);
+    expect(mediaIssues("facebook", [{ type: "video", url: "https://c/v.mp4" }])).toEqual([]);
+    expect(
+      mediaIssues("facebook", [
+        { type: "video", url: "https://c/a.mp4" },
+        { type: "video", url: "https://c/b.mp4" },
+      ]),
+    ).toEqual(["Facebook takes one video per post."]);
+    expect(mediaIssues("facebook", [{ type: "video", url: "https://c/a.mp4" }, img()])).toEqual([
+      "A Facebook video post can’t also carry photos.",
+    ]);
     expect(mediaIssues("instagram", [img()])[0]).toMatch(/public https/);
-    expect(mediaIssues("facebook", [{ type: "video", mediaId: "v" }])[0]).toMatch(/video/);
+    expect(mediaIssues("facebook", [{ type: "video", mediaId: "v" }])).toEqual([]);
     expect(mediaIssues("linkedin", [img(), { type: "video", mediaId: "v" }])[0]).toMatch(
       /not both/,
     );

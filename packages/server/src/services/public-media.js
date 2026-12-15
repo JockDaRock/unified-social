@@ -405,6 +405,36 @@ export function createPublicMediaService({
     return { media: out, linkIds };
   }
 
+  /**
+   * Facebook: a stored video goes to Facebook by file_url (a public link) whenever this installation
+   * is publicly hosted; the local path stays on the item so the publisher can still upload the file in
+   * chunks if Facebook can't fetch the link. Not publicly hosted: the item is left alone and the file
+   * is uploaded in chunks. Photos and items that already have a public URL are left alone.
+   * https://developers.facebook.com/docs/graph-api/reference/page/videos/ (file_url)
+   * @param {object[]} items resolved media ({ mediaId, path, ... })
+   * @param {{ variantId?: number }} [o]
+   * @returns {{ media: object[], linkIds: string[] }}
+   */
+  function prepareFacebook(items, { variantId = null } = {}) {
+    const linkIds = [];
+    const out = [];
+    try {
+      for (const m of items ?? []) {
+        if (m.type !== "video" || m.url || !m.mediaId || !available()) {
+          out.push(m);
+          continue;
+        }
+        const l = issue(m.mediaId, { purpose: "facebook.publish", variantId });
+        linkIds.push(l.id);
+        out.push({ ...m, url: l.url });
+      }
+    } catch (err) {
+      revoke(linkIds, { reason: "prepare_failed" });
+      throw err;
+    }
+    return { media: out, linkIds };
+  }
+
   return {
     settings,
     status,
@@ -416,6 +446,7 @@ export function createPublicMediaService({
     recordAccess,
     allow,
     prepareInstagram,
+    prepareFacebook,
     jpegOf,
     sweep,
   };

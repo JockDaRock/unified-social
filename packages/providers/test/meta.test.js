@@ -5,7 +5,7 @@ import crypto from "node:crypto";
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import { createHttp, DEFAULT_CONNECTORS, getProvider } from "../src/index.js";
 import { appSecretProof, classifyGraphError } from "../src/meta/graph.js";
-import { canNativeSchedule } from "../src/meta/facebook.js";
+import { canNativeSchedule, resolvePagePostId } from "../src/meta/facebook.js";
 import { createMockHttp } from "../../../test-support/mock-http.js";
 import { on } from "../../../test-support/intercept.js";
 
@@ -254,11 +254,52 @@ describe("facebook pages", () => {
     });
   });
 
-  it("rejects video and empty posts before calling Meta", async () => {
+  it("rejects empty posts and unusable video combinations before calling Meta", async () => {
     expect(fb.validate({ text: "" })).toHaveLength(1);
+    expect(fb.validate({ text: "", media: [{ type: "video", url: "https://c/v.mp4" }] })).toEqual(
+      [],
+    );
+    expect(
+      fb.validate({
+        text: "x",
+        media: [
+          { type: "video", url: "https://c/a.mp4" },
+          { type: "video", url: "https://c/b.mp4" },
+        ],
+      }),
+    ).toEqual(["A Facebook post can carry one video."]);
+    expect(
+      fb.validate({
+        text: "x",
+        media: [
+          { type: "video", url: "https://c/a.mp4" },
+          { type: "image", url: "https://c/a.jpg" },
+        ],
+      }),
+    ).toEqual(["A Facebook video post can't also carry photos. Post the video on its own."]);
+    expect(
+      fb.validate({
+        text: "x",
+        link: "https://e.com",
+        media: [{ type: "video", url: "https://c/a.mp4" }],
+      }),
+    ).toEqual(["A Facebook video post can't carry a link. Put the link in the text instead."]);
+    expect(fb.validate({ text: "x", media: [{ type: "video" }] })).toEqual([
+      "The video needs a public URL or a local file path.",
+    ]);
+    expect(fb.validate({ text: "x", media: [{ type: "image" }] })).toEqual([
+      "Each photo needs a URL or a local file path.",
+    ]);
     await expect(
-      fb.publish(fbAc(), { media: [{ type: "video", url: "https://c/v.mp4" }] }),
+      fb.publish(fbAc(), {
+        text: "x",
+        media: [
+          { type: "video", url: "https://c/v.mp4" },
+          { type: "image", url: "https://c/v.jpg" },
+        ],
+      }),
     ).rejects.toMatchObject({ kind: "invalid" });
+    expect(calls).toHaveLength(0);
   });
 
   it("maps rate limiting and expired tokens", async () => {
@@ -411,6 +452,312 @@ describe("facebook pages", () => {
       value: 10,
     });
     expect(res.skipped).toEqual(["page_follows"]);
+  });
+});
+
+describe("facebook page videos", () => {
+  const VID = "https://cdn.example/clip.mp4";
+  const localVideo = (bytes) => {
+    const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "us-fbvid-")), "clip.mp4");
+    fs.writeFileSync(file, bytes);
+    return file;
+  };
+  const statusOk = () =>
+    on(mock, G, "GET", `${V}/VID1`, 200, {
+      status: { video_status: "processing", uploading_phase: { status: "complete" } },
+    });
+
+  it("publishes a video by file_url with the text as description and reads the permalink", async () => {
+    const r = on(mock, G, "POST", `${V}/PAGE1/videos`, 200, { id: "VID1" });
+    const st = statusOk();
+    const pl = on(mock, G, "GET", `${V}/VID1`, 200, { permalink_url: "/PAGE1/videos/VID1/" });
+    const out = await fb.publish(fbAc(), { text: "Watch", media: [{ type: "video", url: VID }] });
+    expect(r[0].body).toEqual({ file_url: VID, description: "Watch" });
+    expect(r[0].query.appsecret_proof).toBe(appSecretProof("PAGETOKEN", "APPSECRET"));
+    expect(st[0].query.fields).toBe("status");
+    expect(pl).toHaveLength(1);
+    expect(out).toEqual({
+      externalId: "VID1",
+      url: "https://www.facebook.com/PAGE1/videos/VID1/",
+      scheduledRemote: false,
+    });
+  });
+
+  it("falls back to facebook.com/{video-id} when the permalink can't be read", async () => {
+    on(mock, G, "POST", `${V}/PAGE1/videos`, 200, { id: "VID1" });
+    on(mock, G, "GET", `${V}/VID1`, 500, { error: { message: "boom", code: 2 } }, { times: 2 });
+    const out = await fb.publish(fbAc(), { media: [{ type: "video", url: VID }] });
+    expect(out).toMatchObject({ externalId: "VID1", url: "https://www.facebook.com/VID1" });
+  });
+
+  it("natively schedules a file_url video with published=false and scheduled_publish_time", async () => {
+    const now = new Date("2026-12-16T12:00:00Z");
+    const at = new Date("2026-12-18T12:00:00Z");
+    const r = on(mock, G, "POST", `${V}/PAGE1/videos`, 200, { id: "VID1" });
+    statusOk();
+    const out = await fb.publish(
+      fbAc(),
+      { text: "Soon", media: [{ type: "video", url: VID }] },
+      { scheduleAt: at, now },
+    );
+    expect(r[0].body).toEqual({
+      file_url: VID,
+      description: "Soon",
+      published: "false",
+      scheduled_publish_time: String(at.getTime() / 1000),
+    });
+    expect(out).toEqual({
+      externalId: "VID1",
+      url: "https://www.facebook.com/VID1",
+      scheduledRemote: true,
+    });
+    // No permalink read for a video that isn't live yet: only the status read happened.
+    expect(calls.filter((c) => c.method === "GET")).toHaveLength(1);
+  });
+
+  it("decides native scheduling for videos: only when Facebook can fetch the file", () => {
+    const now = new Date("2026-12-16T12:00:00Z");
+    const at = new Date(now.getTime() + 86400_000);
+    expect(canNativeSchedule({ media: [{ type: "video", url: VID }] }, at, now)).toBe(true);
+    // an uploaded file needs a public media link; a bare local path never qualifies
+    expect(canNativeSchedule({ media: [{ type: "video", mediaId: "m1" }] }, at, now)).toBe(false);
+    expect(
+      canNativeSchedule({ media: [{ type: "video", mediaId: "m1" }] }, at, now, {
+        publicMedia: true,
+      }),
+    ).toBe(true);
+    expect(
+      canNativeSchedule({ media: [{ type: "video", path: "/x/v.mp4" }] }, at, now, {
+        publicMedia: true,
+      }),
+    ).toBe(false);
+    expect(
+      canNativeSchedule({ link: "https://e.com", media: [{ type: "video", url: VID }] }, at, now),
+    ).toBe(false);
+    // the 10 minute and 30 day window still applies
+    expect(
+      canNativeSchedule(
+        { media: [{ type: "video", url: VID }] },
+        new Date(now.getTime() + 60_000),
+        now,
+      ),
+    ).toBe(false);
+    expect(
+      canNativeSchedule(
+        { media: [{ type: "video", url: VID }] },
+        new Date(now.getTime() + 31 * 86400_000),
+        now,
+      ),
+    ).toBe(false);
+    // photos and text are unchanged
+    expect(canNativeSchedule({ media: [{ type: "image", url: "https://c/a.jpg" }] }, at, now)).toBe(
+      true,
+    );
+    expect(canNativeSchedule({ text: "x" }, at, now)).toBe(true);
+    expect(
+      canNativeSchedule(
+        {
+          media: [
+            { type: "video", url: VID },
+            { type: "image", url: "https://c/a.jpg" },
+          ],
+        },
+        at,
+        now,
+      ),
+    ).toBe(false);
+  });
+
+  it("refuses to schedule a local-file video (it would need the chunked upload)", async () => {
+    const file = localVideo(Buffer.alloc(100, 1));
+    const now = new Date("2026-12-16T12:00:00Z");
+    await expect(
+      fb.publish(
+        fbAc(),
+        { media: [{ type: "video", path: file }] },
+        { scheduleAt: new Date(now.getTime() + 86400_000), now },
+      ),
+    ).rejects.toMatchObject({ kind: "invalid" });
+    expect(calls).toHaveLength(0);
+  });
+
+  it("uploads a local file in the byte ranges Meta asks for, then finishes with the description", async () => {
+    const bytes = crypto.randomBytes(2500);
+    const file = localVideo(bytes);
+    // The mock matches by method + path, so the phases are answered in call order.
+    const rounds = [
+      { start_offset: "1000", end_offset: "2000" },
+      { start_offset: "2000", end_offset: "2500" },
+      { start_offset: "2500", end_offset: "2500" },
+    ];
+    let n = 0;
+    const all = on(
+      mock,
+      G,
+      "POST",
+      `${V}/PAGE1/videos`,
+      200,
+      () => {
+        n++;
+        if (n === 1)
+          return {
+            upload_session_id: "S1",
+            video_id: "VID9",
+            start_offset: "0",
+            end_offset: "1000",
+          };
+        if (n <= 4) return rounds[n - 2];
+        return { success: true };
+      },
+      { times: 5 },
+    );
+    on(mock, G, "GET", `${V}/VID9`, 200, {
+      permalink_url: "https://www.facebook.com/PAGE1/videos/VID9/",
+    });
+    const out = await fb.publish(fbAc(), {
+      text: "Local clip",
+      media: [{ type: "video", path: file }],
+    });
+    expect(all).toHaveLength(5);
+    expect(all[0].body).toEqual({ upload_phase: "start", file_size: "2500" });
+    const part = (i) => Buffer.from(all[i].rawBody).toString("latin1");
+    expect(String(all[1].headers["content-type"])).toContain("multipart/form-data");
+    expect(part(1)).toContain('name="upload_phase"');
+    expect(part(1)).toContain("transfer");
+    expect(part(1)).toContain('name="upload_session_id"');
+    expect(part(1)).toContain('name="start_offset"');
+    expect(part(1)).toContain('name="video_file_chunk"; filename="clip.mp4"');
+    // the chunks together are exactly the file
+    const chunkOf = (i) => {
+      const raw = Buffer.from(all[i].rawBody);
+      const head = raw.indexOf(Buffer.from("\r\n\r\n", "latin1"), raw.indexOf("video_file_chunk"));
+      const end = raw.lastIndexOf(Buffer.from("\r\n--", "latin1"));
+      return raw.subarray(head + 4, end);
+    };
+    expect(Buffer.concat([chunkOf(1), chunkOf(2), chunkOf(3)]).equals(bytes)).toBe(true);
+    expect(all[4].body).toEqual({
+      upload_phase: "finish",
+      upload_session_id: "S1",
+      description: "Local clip",
+    });
+    expect(out).toEqual({
+      externalId: "VID9",
+      url: "https://www.facebook.com/PAGE1/videos/VID9/",
+      scheduledRemote: false,
+    });
+  });
+
+  it("falls back from a rejected file_url to the chunked upload of the local file", async () => {
+    const file = localVideo(Buffer.alloc(300, 7));
+    let n = 0;
+    const all = on(
+      mock,
+      G,
+      "POST",
+      `${V}/PAGE1/videos`,
+      200,
+      () => {
+        n++;
+        if (n === 1)
+          return { error: { message: "Unable to fetch video file from URL.", code: 389 } };
+        if (n === 2)
+          return {
+            upload_session_id: "S2",
+            video_id: "VID3",
+            start_offset: "0",
+            end_offset: "300",
+          };
+        if (n === 3) return { start_offset: "300", end_offset: "300" };
+        return { success: true };
+      },
+      { times: 4 },
+    );
+    on(mock, G, "GET", `${V}/VID3`, 404, {});
+    const out = await fb.publish(fbAc(), {
+      text: "x",
+      media: [{ type: "video", url: "https://pub.example/m/t/video.mp4", path: file }],
+    });
+    expect(all[0].body).toMatchObject({ file_url: "https://pub.example/m/t/video.mp4" });
+    expect(all[1].body).toEqual({ upload_phase: "start", file_size: "300" });
+    expect(out.externalId).toBe("VID3");
+  });
+
+  it("does not hide errors: a rejected URL with no local file, auth and permission errors", async () => {
+    on(mock, G, "POST", `${V}/PAGE1/videos`, 400, {
+      error: { message: "Unable to fetch video file from URL.", code: 389 },
+    });
+    await expect(
+      fb.publish(fbAc(), { media: [{ type: "video", url: VID }] }),
+    ).rejects.toMatchObject({ kind: "invalid", code: 389 });
+    on(mock, G, "POST", `${V}/PAGE1/videos`, 403, {
+      error: { message: "(#200) Permissions error", code: 200 },
+    });
+    const file = localVideo(Buffer.alloc(10, 1));
+    // a permission error is not retried as an upload
+    await expect(
+      fb.publish(fbAc(), { media: [{ type: "video", url: VID, path: file }] }),
+    ).rejects.toMatchObject({ kind: "permission" });
+    expect(calls.filter((c) => c.method === "POST")).toHaveLength(2);
+  });
+
+  it("keeps Meta's error body (masked, at most 500 characters) on the ProviderError", async () => {
+    on(mock, G, "POST", `${V}/PAGE1/videos`, 400, {
+      error: { code: 100, access_token: "EAAB" + "z".repeat(40), message: "x".repeat(900) },
+    });
+    const err = await fb.publish(fbAc(), { media: [{ type: "video", url: VID }] }).catch((e) => e);
+    expect(err.responseBody.length).toBeLessThanOrEqual(503);
+    expect(err.responseBody).toContain("REDACTED");
+    expect(err.responseBody).not.toContain("EAAB");
+    expect(err.message).toContain("[Meta: ");
+    expect(err.message).not.toContain("EAAB");
+  });
+
+  it("fails the post with Meta's message when the video status reports an error", async () => {
+    on(mock, G, "POST", `${V}/PAGE1/videos`, 200, { id: "VID1" });
+    on(mock, G, "GET", `${V}/VID1`, 200, {
+      status: {
+        video_status: "error",
+        processing_phase: { status: "error", error: { message: "Resolution too low." } },
+      },
+    });
+    await expect(fb.publish(fbAc(), { media: [{ type: "video", url: VID }] })).rejects.toThrow(
+      /Resolution too low/,
+    );
+  });
+
+  it("waits while the upload is in progress, then carries on", async () => {
+    on(mock, G, "POST", `${V}/PAGE1/videos`, 200, { id: "VID1" });
+    let i = 0;
+    on(
+      mock,
+      G,
+      "GET",
+      `${V}/VID1`,
+      200,
+      () =>
+        ++i < 3
+          ? { status: { video_status: "uploading", uploading_phase: { status: "in_progress" } } }
+          : i === 3
+            ? { status: { video_status: "processing", uploading_phase: { status: "complete" } } }
+            : { permalink_url: "/PAGE1/videos/VID1/" },
+      { times: 4 },
+    );
+    const sleeps = [];
+    const out = await fb.publish(
+      fbAc(),
+      { media: [{ type: "video", url: VID }] },
+      { sleep: async (ms) => sleeps.push(ms) },
+    );
+    expect(sleeps).toEqual([5000, 5000]);
+    expect(out.url).toBe("https://www.facebook.com/PAGE1/videos/VID1/");
+  });
+
+  it("resolves the stored video id to {page}_{video} for post insights when the photo lookup fails", async () => {
+    on(mock, G, "GET", `${V}/VID1`, 400, {
+      error: { message: "Tried accessing nonexisting field", code: 100 },
+    });
+    expect(await resolvePagePostId(fbAc(), "VID1")).toBe("PAGE1_VID1");
+    expect(await resolvePagePostId(fbAc(), "PAGE1_77")).toBe("PAGE1_77");
   });
 });
 
