@@ -337,12 +337,31 @@ export function createPostsService({ db, connections, audit, now, sleep, media, 
     };
   }
 
+  /**
+   * Variants of this post that already went out (a publication record that is not just a native
+   * schedule, or a published/inbox status). They are history, not draft content: editing the post
+   * never deletes or recreates them, so the post still knows what was published and where.
+   */
+  function publishedVariants(postId) {
+    return db
+      .prepare(
+        "SELECT v.id, v.account_id FROM post_variants v WHERE v.post_id = ? AND (v.status IN ('published','inbox') OR EXISTS (SELECT 1 FROM publications p WHERE p.variant_id = v.id AND (p.scheduled_remote = 0 OR p.published_at IS NOT NULL)))",
+      )
+      .all(postId);
+  }
+
   function writeVariants(postId, variants, content, workspaceId, principal) {
-    db.prepare("DELETE FROM post_variants WHERE post_id = ?").run(postId);
+    const kept = publishedVariants(postId);
+    const keptAccounts = new Set(kept.map((k) => k.account_id));
+    db.prepare(
+      `DELETE FROM post_variants WHERE post_id = ? AND id NOT IN (${["0", ...kept.map(() => "?")].join(",")})`,
+    ).run(postId, ...kept.map((k) => k.id));
     const seen = new Set();
     for (const v of variants ?? []) {
       if (seen.has(v.accountId)) throw badRequest(`Account ${v.accountId} is listed twice`);
       seen.add(v.accountId);
+      // Already published to this account: that variant stays exactly as published.
+      if (keptAccounts.has(Number(v.accountId))) continue;
       const n = normVariant(v, content, workspaceId, principal);
       db.prepare(
         "INSERT INTO post_variants (post_id, account_id, text, media, options, validation, status) VALUES (?, ?, ?, ?, ?, ?, 'pending')",
@@ -732,8 +751,11 @@ export function createPostsService({ db, connections, audit, now, sleep, media, 
           });
           results.push({ variantId: v.id, mode: "native", externalId: out.externalId });
         } catch (err) {
+          const why = err.responseBody
+            ? err.message + ": " + err.responseBody
+            : String(err.message);
           db.prepare("UPDATE post_variants SET status = 'failed', last_error = ? WHERE id = ?").run(
-            err.message,
+            why.slice(0, 1000),
             v.id,
           );
           results.push({ variantId: v.id, mode: "native", error: err.message, kind: err.kind });
@@ -838,6 +860,22 @@ export function createPostsService({ db, connections, audit, now, sleep, media, 
       );
     }
     if (v.status === "published") return { skipped: "already published" };
+    // Never publish a variant twice: a publication record that is not a pending native schedule
+    // means it is already live, whatever the variant's status says.
+    const live = db
+      .prepare(
+        "SELECT url, external_post_id FROM publications WHERE variant_id = ? AND (scheduled_remote = 0 OR published_at IS NOT NULL) ORDER BY id DESC",
+      )
+      .get(v.id);
+    if (live)
+      throw Object.assign(
+        new HttpError(
+          409,
+          "already_published",
+          `Variant ${v.id} was already published (${live.url ?? live.external_post_id ?? "see its publication"}); it will not be published again.`,
+        ),
+        { permanent: true, kind: "invalid" },
+      );
     const ac = connections.accountContext(v.account_id);
     const adapter = getProvider(ac.account.platform);
     const options = JSON.parse(v.options);
@@ -875,6 +913,7 @@ export function createPostsService({ db, connections, audit, now, sleep, media, 
         const prepared = publicMedia.prepareInstagram(variant.media, {
           variantId: v.id,
           connector: ac.connector?.id ?? ac.account.connector,
+          loginForBusiness: Boolean(ac.app?.extra?.configId),
         });
         variant.media = prepared.media;
         linkIds = prepared.linkIds;
@@ -884,10 +923,34 @@ export function createPostsService({ db, connections, audit, now, sleep, media, 
         variant.media = prepared.media;
         linkIds = prepared.linkIds;
       }
-      const out = await adapter.publish(ac, variant, {
-        sleep,
-        thumbnailPath: variant.thumbnailPath,
-      });
+      let out;
+      try {
+        out = await adapter.publish(ac, variant, {
+          sleep,
+          thumbnailPath: variant.thumbnailPath,
+        });
+      } catch (err) {
+        // Instagram rejected the resumable upload (4xx): publish again once, this time letting
+        // Instagram download the video from a temporary public link.
+        if (err?.fallback !== "public_link" || !publicMedia?.available()) throw err;
+        audit({
+          actor: "system",
+          action: "post.publish_fallback_link",
+          resource: `post:${post.id}`,
+          detail: { variantId: v.id, reason: err.message, responseBody: err.responseBody ?? null },
+        });
+        const retry = publicMedia.prepareInstagram(variant.media, {
+          variantId: v.id,
+          connector: ac.connector?.id ?? ac.account.connector,
+          forceLink: true,
+        });
+        variant.media = retry.media;
+        linkIds.push(...retry.linkIds);
+        out = await adapter.publish(ac, variant, {
+          sleep,
+          thumbnailPath: variant.thumbnailPath,
+        });
+      }
       db.prepare(
         "INSERT INTO publications (variant_id, external_post_id, url, published_at, scheduled_remote) VALUES (?, ?, ?, ?, 0)",
       ).run(v.id, out.externalId, out.url ?? null, iso(now()));
@@ -912,9 +975,11 @@ export function createPostsService({ db, connections, audit, now, sleep, media, 
       return { externalId: out.externalId, url: out.url };
     } catch (err) {
       const permanent = ["invalid", "permission", "spend_cap", "quota", "auth"].includes(err.kind);
+      // Keep the platform's own explanation (trimmed, token-free) next to our summary.
+      const why = err.responseBody ? `${err.message}: ${err.responseBody}` : String(err.message);
       db.prepare("UPDATE post_variants SET status = ?, last_error = ? WHERE id = ?").run(
         permanent || manual ? "failed" : "queued",
-        String(err.message).slice(0, 500),
+        why.slice(0, 1000),
         v.id,
       );
       if (err.kind === "auth") connections.markError(v.account_id, err);
@@ -922,7 +987,13 @@ export function createPostsService({ db, connections, audit, now, sleep, media, 
         actor: "system",
         action: "post.publish_failed",
         resource: `post:${post.id}`,
-        detail: { variantId: v.id, kind: err.kind ?? null, message: err.message },
+        detail: {
+          variantId: v.id,
+          kind: err.kind ?? null,
+          message: err.message,
+          status: err.status ?? null,
+          responseBody: err.responseBody ?? null,
+        },
       });
       if (!manual && permanent) finalize(post.id);
       err.permanent = permanent;

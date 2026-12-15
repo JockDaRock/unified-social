@@ -1,5 +1,5 @@
 import { createGraph } from "./graph.js";
-import { ProviderError } from "../lib/http.js";
+import { ProviderError, trimErrorBody } from "../lib/http.js";
 import fs from "node:fs";
 import { readLocal, localStat, mimeOf } from "../lib/media.js";
 
@@ -267,25 +267,15 @@ async function publishVideo(...args) {
 }
 
 /**
- * Keep Meta's own explanation of a failed video call: the error object, secrets masked, at most 500
- * characters, on `err.responseBody` and prefixed to the message (which becomes the variant's last_error).
+ * Keep Meta's own explanation of a failed video call on err.responseBody (secrets masked, 500
+ * characters; the publisher appends it to the variant's last_error). lib/http.js already sets it for
+ * HTTP errors; a Graph error that arrives with HTTP 200 only carries err.detail, so it gets the same
+ * trimErrorBody here.
  */
 export function withMetaBody(err) {
   if (!(err instanceof ProviderError) || err.responseBody || err.detail == null) return err;
-  let text;
-  try {
-    text = JSON.stringify(err.detail, (k, v) =>
-      k && /token|secret|proof|signature|password/i.test(k) ? "REDACTED" : v,
-    );
-  } catch {
-    return err;
-  }
-  if (!text || text === "{}") return err;
-  text = text
-    .replace(/\b(?:EAA|IGQ|IGAA)[A-Za-z0-9._-]{20,}/g, "REDACTED")
-    .replace(/((?:access_token|appsecret_proof|client_secret)=)[^&\s"']+/gi, "$1REDACTED");
-  err.responseBody = text.length > 500 ? `${text.slice(0, 500)}...` : text;
-  err.message = `[Meta: ${err.responseBody}] ${err.message}`;
+  const body = trimErrorBody(err.detail);
+  if (body) err.responseBody = body;
   return err;
 }
 

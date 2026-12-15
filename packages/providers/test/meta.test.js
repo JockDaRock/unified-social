@@ -705,10 +705,22 @@ describe("facebook page videos", () => {
       error: { code: 100, access_token: "EAAB" + "z".repeat(40), message: "x".repeat(900) },
     });
     const err = await fb.publish(fbAc(), { media: [{ type: "video", url: VID }] }).catch((e) => e);
+    expect(err.status).toBe(400);
     expect(err.responseBody.length).toBeLessThanOrEqual(503);
     expect(err.responseBody).toContain("REDACTED");
     expect(err.responseBody).not.toContain("EAAB");
-    expect(err.message).toContain("[Meta: ");
+    expect(err.message).not.toContain("EAAB");
+  });
+
+  it("gives a Graph error that arrives with HTTP 200 the same masked, trimmed body", async () => {
+    on(mock, G, "POST", `${V}/PAGE1/videos`, 200, {
+      error: { code: 100, access_token: "EAAB" + "z".repeat(40), message: "y".repeat(900) },
+    });
+    const err = await fb.publish(fbAc(), { media: [{ type: "video", url: VID }] }).catch((e) => e);
+    expect(err.status).toBe(200);
+    expect(err.responseBody.length).toBeLessThanOrEqual(503);
+    expect(err.responseBody).toContain("REDACTED");
+    expect(err.responseBody).not.toContain("EAAB");
     expect(err.message).not.toContain("EAAB");
   });
 
@@ -872,6 +884,29 @@ describe("instagram", () => {
     expect(st).toHaveLength(3);
     expect(sleeps).toEqual([60000, 60000]);
     expect(out).toMatchObject({ externalId: "M3", url: null });
+  });
+
+  it("tags a rejected (4xx) resumable upload so the publisher can fall back to a public link", async () => {
+    const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "us-reel-")), "clip.mp4");
+    fs.writeFileSync(file, Buffer.alloc(100, 1));
+    for (const [status, fallback] of [
+      [400, "public_link"],
+      [403, "public_link"],
+      [429, undefined],
+      [500, undefined],
+    ]) {
+      limitOk();
+      on(mock, G, "POST", `${V}/IG1/media`, 200, { id: "R" + status });
+      on(mock, "https://rupload.facebook.com", "POST", `/ig-api-upload/v26.0/R${status}`, status, {
+        debug_info: { message: "nope" },
+      });
+      const err = await ig
+        .publish(igAc(), { media: [{ type: "video", path: file }] }, { sleep: async () => {} })
+        .catch((e) => e);
+      expect(err.status).toBe(status);
+      expect(err.fallback).toBe(fallback);
+      expect(err.responseBody).toContain("nope");
+    }
   });
 
   it("fails on container ERROR and on processing timeout", async () => {

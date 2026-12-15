@@ -481,25 +481,49 @@ describe("Instagram publishing uses public links minted at publish time", () => 
     );
   });
 
-  it("Facebook Login videos keep the resumable upload by default; Instagram Login videos use a link", async () => {
-    const r = svc.publicMedia.prepareInstagram(
-      [{ type: "video", mediaId: "med_" + "c".repeat(24), path: "/tmp/v.mp4" }],
-      { connector: "meta" },
-    );
-    expect(r.media[0].url).toBeUndefined();
-    expect(r.linkIds).toEqual([]);
-    const v = await inject(owner, "POST", "/v1/media/uploads", {
-      name: "v.mp4",
-      mimeType: "video/mp4",
-      size: 10,
-    });
-    expect(v.statusCode).toBe(200);
-    // Instagram Login: no resumable upload, so a stored video goes by link.
+  it("plain Facebook Login videos use a link; Login for Business keeps the resumable upload; Instagram Login uses a link", async () => {
     const vid = (await upload(jpegBytes(), "image/jpeg")).mediaId; // any stored file stands in
-    const r2 = svc.publicMedia.prepareInstagram([{ type: "video", mediaId: vid, path: "/x" }], {
-      connector: "instagram_login",
+    const item = () => [{ type: "video", mediaId: vid, path: "/x/v.mp4" }];
+    // Plain Facebook Login: the resumable upload is not allowed there, so a video goes by link.
+    const plain = svc.publicMedia.prepareInstagram(item(), { connector: "meta" });
+    expect(plain.media[0].url.startsWith(PUB + "/m/")).toBe(true);
+    expect(plain.media[0].path).toBeUndefined();
+    expect(plain.linkIds).toHaveLength(1);
+    // Facebook Login for Business keeps the resumable upload by default...
+    const biz = svc.publicMedia.prepareInstagram(item(), {
+      connector: "meta",
+      loginForBusiness: true,
     });
-    expect(r2.media[0].url.startsWith(`${PUB}/m/`)).toBe(true);
+    expect(biz.media[0].url).toBeUndefined();
+    expect(biz.linkIds).toEqual([]);
+    // ...unless links are forced in settings or by the publisher's fallback.
+    expect(
+      svc.publicMedia.prepareInstagram(item(), {
+        connector: "meta",
+        loginForBusiness: true,
+        forceLink: true,
+      }).media[0].url,
+    ).toBeTruthy();
+    ctx.config.media.publicLinks = { instagramVideo: "link" };
+    expect(
+      svc.publicMedia.prepareInstagram(item(), { connector: "meta", loginForBusiness: true })
+        .media[0].url,
+    ).toBeTruthy();
+    // "upload" forces the resumable upload for Facebook Login accounts.
+    ctx.config.media.publicLinks = { instagramVideo: "upload" };
+    expect(
+      svc.publicMedia.prepareInstagram(item(), { connector: "meta" }).media[0].url,
+    ).toBeUndefined();
+    ctx.config.media.publicLinks = {};
+    // Not publicly hosted: nothing to link to, so the upload path stays.
+    ctx.config.internet.enabled = false;
+    expect(
+      svc.publicMedia.prepareInstagram(item(), { connector: "meta" }).media[0].url,
+    ).toBeUndefined();
+    ctx.config.internet.enabled = true;
+    // Instagram Login: no resumable upload exists, so a stored video always goes by link.
+    const r2 = svc.publicMedia.prepareInstagram(item(), { connector: "instagram_login" });
+    expect(r2.media[0].url.startsWith(PUB + "/m/")).toBe(true);
     expect(r2.media[0].path).toBeUndefined();
     expect(r2.linkIds).toHaveLength(1);
   });
