@@ -9,7 +9,7 @@ import { on } from "../../../test-support/intercept.js";
 
 const host = "127.0.0.1:4777";
 const B = "https://api.brightdata.com";
-const KEY = "bd-test-key-0123456789";
+const KEY = "test-brightdata-key-not-real";
 let ctx, app, mock, svc, owner, agent;
 const inject = (headers, method, url, payload) => app.inject({ method, url, headers, payload });
 

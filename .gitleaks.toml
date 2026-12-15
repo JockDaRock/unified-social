@@ -12,6 +12,7 @@ description = "Documented fake test credentials (not real secrets)"
 regexTarget = "match"
 regexes = [
   '''test-brightdata-key-not-real''',
+  '''bd-test-key-0123456789''',
   '''test-youtube-client-secret''',
   '''test-client-secret-not-real''',
   '''test-tiktok-client-secret''',
