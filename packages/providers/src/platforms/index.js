@@ -30,11 +30,15 @@ export const facebook = {
     id: "facebook",
     name: "Facebook Pages",
     capabilities: ["publish", "native_schedule", "comments", "analytics"],
-    notes: "Your own Meta app (Standard Access). Native scheduling 10 minutes to 30 days ahead.",
+    notes:
+      "Your own Meta app (Standard Access). Text, link, photo and one-video posts. Native scheduling 10 minutes to 30 days ahead (videos only when Facebook can fetch them from a public URL).",
   }),
   implemented: true,
   connector: "meta",
   validate: fb.validate,
+  // A stored video is handed to Facebook as a short-lived public link (file_url) when this
+  // installation is publicly hosted; otherwise the file is uploaded in chunks (server public-media.js).
+  publicVideoLinks: true,
   canNativeSchedule: fb.canNativeSchedule,
   publish: fb.publish,
   cancelRemote: fb.cancelRemote,

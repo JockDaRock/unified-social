@@ -111,9 +111,47 @@ Assumptions and choices:
   only mentions, so X posts appeared only after the daily metrics run. Mentions thread under a post
   when their `conversation_id` is one of your posts.
 
+### Facebook Page video posts (checked 2026-12-15)
+
+One video per Facebook post, with the post text as its description. A video can't be mixed with photos
+and can't carry a link (put the link in the text). Same permissions as other Page posts:
+`pages_show_list`, `pages_read_engagement`, `pages_manage_posts`, with a Page token from someone who can
+perform the `CREATE_CONTENT` task. No new scope or app review item.
+
+| Fact                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     | Source                                                                 |
+| ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------- |
+| `POST /{page-id}/videos` creates and publishes a video; parameters `file_url` (accessible URL, can't be combined with `upload_phase`), `source` (multipart file), `description`, `title`, `published`, `scheduled_publish_time` and the chunked `upload_phase` (start, transfer, finish) with `upload_session_id`, `start_offset`, `end_offset`, `video_file_chunk`, `file_size`. Requires `pages_manage_posts`, `pages_read_engagement`, `pages_show_list` and the CREATE_CONTENT task. | https://developers.facebook.com/docs/graph-api/reference/page/videos/  |
+| `scheduled_publish_time` on videos: "between 10 mins and 6 months from the time of publishing the video"; `published` defaults to true. Unified Social uses 10 minutes to 30 days, like other native Facebook schedules.                                                                                                                                                                                                                                                                 | same page                                                              |
+| Success returns the video `id`, not a feed post id. Error codes listed: 389 (unable to fetch the video from the URL), 382 (file too small), 6000/6001 (upload problem), 100, 190, 200.                                                                                                                                                                                                                                                                                                   | same page                                                              |
+| All Video API requests go to `graph.facebook.com`; `graph-video.facebook.com` is deprecated.                                                                                                                                                                                                                                                                                                                                                                                             | https://developers.facebook.com/docs/video-api/overview                |
+| The current publishing guide uses the Resumable Upload API (`/{app-id}/uploads`, needs a user access token) and `fbuploader_video_file_chunk`. Unified Social doesn't use it; it uses the chunked `upload_phase` flow listed on the Page videos reference with the Page token.                                                                                                                                                                                                           | https://developers.facebook.com/docs/video-api/guides/publishing       |
+| `GET /{video-id}?fields=status` returns `uploading_phase`, `processing_phase`, `publishing_phase` and `video_status` (error, expired, processing, ready, uploading, upload_failed, upload_complete).                                                                                                                                                                                                                                                                                     | https://developers.facebook.com/docs/video-api/guides/reels-publishing |
+
+How Unified Social publishes:
+
+- A video with a public URL, or an uploaded video when the installation is publicly hosted (public media
+  link, docs/MEDIA.md), goes by `file_url`. Unified Social then reads the video status a few times and
+  fails the post with Meta's message if the upload or processing reports an error. If Meta rejects the
+  URL and the file is local, the file is uploaded in chunks instead.
+- An uploaded video on an installation that isn't publicly hosted is uploaded in chunks (constant
+  memory, the byte ranges Meta asks for).
+- **Native scheduling** (`published=false` + `scheduled_publish_time`) is used only for the `file_url`
+  path. A local file that needs the chunked upload is published by the local runner at the scheduled time.
+- The stored id is the video id. Cancelling a natively scheduled video calls `DELETE /{video-id}`.
+
+UNVERIFIED (not on Meta's pages): the maximum file size and length of a Facebook feed video (Unified
+Social doesn't enforce one; Meta rejects too-large files and the error is shown); that
+`permalink_url` on the video node is readable with a Page token (read best-effort, falling back to
+`https://www.facebook.com/{video-id}`); that per-post insights accept `{page-id}_{video-id}` as the post id
+(the metrics sync notes a failure per post and never stops the others); that `DELETE /{video-id}`
+cancels a scheduled video; whether chunked-upload `finish` accepts `published=false` +
+`scheduled_publish_time` (not used); that Meta's `file_url` fetch is allowed by the `/m/` links (the
+Reels guide says hosts that restrict access via robots.txt are rejected and the
+`facebookexternalhit/1.1` user agent must be allowed; the `/m/` route sends only `X-Robots-Tag: noindex`).
+
 ### Not supported in v1 (by design)
 
-- Facebook video posts and Facebook stories.
+- Facebook stories, Reels and more than one video (or a video mixed with photos or a link) in a Facebook post.
 - Instagram stories.
 - Instagram product tags and collaborators.
 - Uploading images for Instagram from your disk when Unified Social is not publicly hosted. Meta

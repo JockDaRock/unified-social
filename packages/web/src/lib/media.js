@@ -64,8 +64,10 @@ export function mediaIssues(platform, media) {
     if (images.some((m) => !m.url))
       out.push("Instagram images must be a public https JPEG URL; uploads can’t be used there.");
   }
-  if (platform === "facebook" && videos.length)
-    out.push("Facebook video posts aren’t supported in this version.");
+  if (platform === "facebook" && videos.length) {
+    if (videos.length > 1) out.push("Facebook takes one video per post.");
+    else if (images.length) out.push("A Facebook video post can’t also carry photos.");
+  }
   if (platform === "youtube") {
     if (videos.length !== 1) out.push("YouTube posts need exactly one video.");
   }

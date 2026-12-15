@@ -203,6 +203,9 @@ describe("GET /m/... on the public listener", () => {
     await upload(jpegBytes(30, 30), "image/jpeg");
     const l = svc.publicMedia.issue(a.mediaId, { purpose: "test" });
     const token = pathOf(l.url).split("/")[2];
+    const [id, exp, sig] = token.split(".");
+    const tamperedSig = `${sig.slice(0, -1)}${sig.endsWith("A") ? "B" : "A"}`;
+    const tamperedToken = `${id}.${exp}.${tamperedSig}`;
     for (const u of [
       "/m/",
       "/m/x",
@@ -210,7 +213,7 @@ describe("GET /m/... on the public listener", () => {
       `/m/${token}/a/b`,
       `/m/${token}/..%2F..%2Fconfig.json`,
       "/m/../v1/posts",
-      `/m/${token.slice(0, -1)}A/image.jpg`,
+      `/m/${tamperedToken}/image.jpg`,
       `/m/${a.mediaId}/image.jpg`,
       "/m/%2e%2e/%2e%2e/etc/passwd",
     ]) {

@@ -191,5 +191,11 @@ Optional config (`config.json`, all keys optional):
 "media": { "publicLinks": { "ttlMinutes": 360, "graceMinutes": 15, "rateLimitPerMinute": 600, "instagramVideo": "auto" } }
 ```
 
-Facebook and Threads are not affected: Facebook photos are uploaded directly (multipart), and
-Threads isn't built.
+**Facebook Pages videos** use the same links. When a stored video is published and this installation
+is publicly hosted, Facebook gets a link (purpose `facebook.publish`) and fetches it itself (`file_url`
+on `POST /{page-id}/videos`); the link is kept for `graceMinutes` after the call because Meta downloads
+on its side. A video scheduled natively (10 minutes to 30 days ahead) is handed over the same way at
+scheduling time. When the installation isn't publicly hosted, or Facebook can't fetch the link, the
+file is uploaded to Facebook in chunks instead (no public hosting needed), and such a post is
+published by the local runner at the scheduled time. Facebook photos are uploaded directly
+(multipart). Threads isn't built.

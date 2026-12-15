@@ -707,12 +707,26 @@ export function createPostsService({ db, connections, audit, now, sleep, media, 
         { text: v.text, link: v.options.link, media: resolveMedia(v.media) },
         v.options,
       );
-      if (v.options.nativeSchedule !== false && adapter.canNativeSchedule?.(variant, when, now())) {
+      if (
+        v.options.nativeSchedule !== false &&
+        adapter.canNativeSchedule?.(variant, when, now(), {
+          publicMedia: publicMedia ? publicMedia.available() : false,
+        })
+      ) {
         const ac = connections.accountContext(v.accountId);
+        let nativeLinks = [];
         try {
+          // Facebook fetches a stored video by file_url: mint its public link now. Meta downloads
+          // it on its side after the call, so the link lives on for the grace period.
+          if (adapter.publicVideoLinks && publicMedia) {
+            const prepared = publicMedia.prepareFacebook(variant.media, { variantId: v.id });
+            variant.media = prepared.media;
+            nativeLinks = prepared.linkIds;
+          }
           const out = await adapter.publish(ac, variant, {
             scheduleAt: when,
             now: now(),
+            sleep,
             thumbnailPath: variant.thumbnailPath,
           });
           const pub = db
@@ -737,11 +751,19 @@ export function createPostsService({ db, connections, audit, now, sleep, media, 
           });
           results.push({ variantId: v.id, mode: "native", externalId: out.externalId });
         } catch (err) {
+          const why = err.responseBody
+            ? err.message + ": " + err.responseBody
+            : String(err.message);
           db.prepare("UPDATE post_variants SET status = 'failed', last_error = ? WHERE id = ?").run(
-            err.message,
+            why.slice(0, 1000),
             v.id,
           );
           results.push({ variantId: v.id, mode: "native", error: err.message, kind: err.kind });
+        } finally {
+          publicMedia?.revoke(nativeLinks, {
+            graceMs: publicMedia.settings().graceMinutes * 60_000,
+            reason: "native_scheduled",
+          });
         }
       } else {
         // scheduleJob revives a cancelled / missed / failed job with the same key instead of
@@ -895,6 +917,11 @@ export function createPostsService({ db, connections, audit, now, sleep, media, 
         });
         variant.media = prepared.media;
         linkIds = prepared.linkIds;
+      } else if (adapter.publicVideoLinks && publicMedia) {
+        // Facebook video: a public link when publicly hosted (file_url), else a chunked upload.
+        const prepared = publicMedia.prepareFacebook(variant.media, { variantId: v.id });
+        variant.media = prepared.media;
+        linkIds = prepared.linkIds;
       }
       let out;
       try {
@@ -977,9 +1004,12 @@ export function createPostsService({ db, connections, audit, now, sleep, media, 
       if (linkIds.length)
         publicMedia.revoke(
           linkIds,
-          published
+          published && !adapter.publicVideoLinks
             ? { reason: "published" }
-            : { graceMs: publicMedia.settings().graceMinutes * 60_000, reason: "publish_failed" },
+            : {
+                graceMs: publicMedia.settings().graceMinutes * 60_000,
+                reason: published ? "published" : "publish_failed",
+              },
         );
     }
   }

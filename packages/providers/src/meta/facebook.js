@@ -1,6 +1,7 @@
 import { createGraph } from "./graph.js";
-import { ProviderError } from "../lib/http.js";
-import { readLocal, mimeOf } from "../lib/media.js";
+import { ProviderError, trimErrorBody } from "../lib/http.js";
+import fs from "node:fs";
+import { readLocal, localStat, mimeOf } from "../lib/media.js";
 
 /**
  * Facebook Page adapter.
@@ -8,6 +9,24 @@ import { readLocal, mimeOf } from "../lib/media.js";
  *    (scheduled_publish_time must be 10 minutes to 30 days ahead; permalink https://www.facebook.com/{page-post-id})
  *  - Photos (url or multipart file, `caption`, multi-photo via attached_media, `temporary` for scheduled):
  *    https://developers.facebook.com/docs/graph-api/reference/page/photos/
+ *  - Videos (checked 2026-12-15): POST /{page-id}/videos with a Page access token from someone who can
+ *    perform the CREATE_CONTENT task and the pages_show_list, pages_read_engagement and
+ *    pages_manage_posts permissions (the same permissions Pages posts already use):
+ *      https://developers.facebook.com/docs/graph-api/reference/page/videos/
+ *      https://developers.facebook.com/docs/video-api/guides/publishing
+ *      https://developers.facebook.com/docs/video-api/overview
+ *    Ways to hand Meta the file, all on that edge: `file_url` (an accessible URL Meta fetches; cannot be
+ *    combined with upload_phase), `source` (the file as multipart form data) and the chunked upload
+ *    (upload_phase=start with file_size, then transfer with upload_session_id, start_offset and
+ *    video_file_chunk, then finish). We use file_url when the video has a public URL or a public media
+ *    link, and the chunked upload (constant memory, any size) for a local file. The response to
+ *    /videos is the video id (`id`), not a feed post id. `description` is the post text; `published=false`
+ *    with `scheduled_publish_time` (10 minutes to 6 months ahead per the reference) schedules a video.
+ *    Video status (uploading/processing/publishing phases and video_status), GET /{video-id}?fields=status:
+ *    https://developers.facebook.com/docs/video-api/guides/reels-publishing ("Get the Upload Status")
+ *    UNVERIFIED (not on Meta's pages): maximum file size and length of a feed video; the permalink and the
+ *    insights post id of a /videos post (we read permalink_url best-effort and fall back to
+ *    https://www.facebook.com/{video-id}; post insights use {page-id}_{video-id}).
  *  - Comments: https://developers.facebook.com/docs/pages-api/comments-mentions
  *  - Page insights: https://developers.facebook.com/docs/graph-api/reference/insights
  */
@@ -26,27 +45,56 @@ export const FB_PAGE_METRICS = [
 const graphFor = (ac) =>
   createGraph({ http: ac.http, appSecret: ac.app.clientSecret, provider: "facebook" });
 
-/** Can this variant use Meta's native scheduling at `at`? */
-export function canNativeSchedule(variant, at, now = new Date()) {
+// After a file_url video call, wait for the upload phase to finish (or fail) before the public
+// media link is let go: GET /{video-id}?fields=status.
+export const FB_VIDEO_POLLS = 4;
+export const FB_VIDEO_POLL_MS = 5000;
+
+/**
+ * Can this variant use Meta's native scheduling at `at`?
+ * Photos and text: always (10 minutes to 30 days). A video only when Meta fetches it by file_url:
+ * a public URL, or an uploaded file with a public media link (`ctx.publicMedia`). A local file that
+ * has to be uploaded in chunks is published by the local runner at the scheduled time instead.
+ * @param {{ publicMedia?: boolean }} [ctx]
+ */
+export function canNativeSchedule(variant, at, now = new Date(), ctx = {}) {
   if (!at) return false;
   const delta = new Date(at).getTime() - now.getTime();
+  if (!(delta >= FB_SCHEDULE_MIN_MS && delta <= FB_SCHEDULE_MAX_MS)) return false;
   const media = variant.media ?? [];
-  const imagesOnly = media.every((m) => m.type === "image");
-  return delta >= FB_SCHEDULE_MIN_MS && delta <= FB_SCHEDULE_MAX_MS && imagesOnly;
+  if (media.every((m) => m.type === "image")) return true;
+  const [only] = media;
+  return (
+    media.length === 1 &&
+    only.type === "video" &&
+    !variant.link &&
+    Boolean(only.url || (only.mediaId && ctx.publicMedia))
+  );
 }
 
 export function validate(variant) {
   const errors = [];
   const media = variant.media ?? [];
+  const videos = media.filter((m) => m.type === "video");
   if (!variant.text?.trim() && !variant.link && media.length === 0)
-    errors.push("Facebook post needs text, a link or a photo.");
-  if (media.some((m) => m.type === "video"))
-    errors.push("Facebook video posts are not supported in this version (Video API).");
-  if (media.length > 1 && variant.link)
+    errors.push("Facebook post needs text, a link, a photo or a video.");
+  if (videos.length > 1) errors.push("A Facebook post can carry one video.");
+  else if (videos.length === 1) {
+    if (media.length > 1)
+      errors.push("A Facebook video post can't also carry photos. Post the video on its own.");
+    if (variant.link)
+      errors.push("A Facebook video post can't carry a link. Put the link in the text instead.");
+  }
+  if (media.length > 1 && variant.link && !videos.length)
     errors.push("Facebook multi-photo posts cannot also carry a link.");
   for (const m of media)
-    if (!m.url && !m.path) errors.push("Each photo needs a URL or a local file path.");
-  return errors;
+    if (!m.url && !m.path)
+      errors.push(
+        m.type === "video"
+          ? "The video needs a public URL or a local file path."
+          : "Each photo needs a URL or a local file path.",
+      );
+  return [...new Set(errors)];
 }
 
 function scheduleParams(scheduleAt) {
@@ -84,11 +132,209 @@ async function uploadPhoto(graph, ac, item, params) {
   });
 }
 
+const delay = (ms) => new Promise((r) => setTimeout(r, ms));
+
+/**
+ * Chunked upload of a local file: POST /{page-id}/videos upload_phase=start (file_size) returns
+ * upload_session_id, video_id and the first start_offset/end_offset; each transfer sends that byte
+ * range as video_file_chunk and returns the next range; finish publishes (description, and for
+ * scheduled videos published=false + scheduled_publish_time).
+ * https://developers.facebook.com/docs/graph-api/reference/page/videos/
+ */
+async function uploadVideoChunked(graph, ac, item, params) {
+  const pageId = ac.account.externalId;
+  const token = ac.tokens.accessToken;
+  const file = localStat(item);
+  if (!file.size)
+    throw new ProviderError("The video file is empty.", { provider: "facebook", kind: "invalid" });
+  const start = await graph.post(`/${pageId}/videos`, {
+    token,
+    operation: "page.videos.start",
+    form: { upload_phase: "start", file_size: file.size },
+  });
+  const session = start.upload_session_id;
+  if (!session)
+    throw new ProviderError("Facebook didn't start the video upload (no upload session).", {
+      provider: "facebook",
+      kind: "server",
+    });
+  let from = Number(start.start_offset ?? 0);
+  let to = Number(start.end_offset ?? 0);
+  const fd = fs.openSync(file.path, "r");
+  try {
+    // A bounded loop: every round must move the offset forward.
+    for (let guard = 0; from < file.size && guard < 100_000; guard++) {
+      if (!(to > from) || to > file.size)
+        throw new ProviderError("Facebook returned an unusable video upload range.", {
+          provider: "facebook",
+          kind: "server",
+        });
+      const buf = Buffer.alloc(to - from);
+      fs.readSync(fd, buf, 0, buf.length, from);
+      const form = new FormData();
+      form.set("upload_phase", "transfer");
+      form.set("upload_session_id", String(session));
+      form.set("start_offset", String(from));
+      form.set(
+        "video_file_chunk",
+        new Blob([buf], { type: "application/octet-stream" }),
+        file.name,
+      );
+      const next = await graph.post(`/${pageId}/videos`, {
+        token,
+        operation: "page.videos.transfer",
+        body: form,
+      });
+      const nf = Number(next.start_offset);
+      const nt = Number(next.end_offset);
+      if (!Number.isFinite(nf) || !Number.isFinite(nt) || nf <= from)
+        throw new ProviderError("Facebook didn't accept the video chunk.", {
+          provider: "facebook",
+          kind: "server",
+        });
+      from = nf;
+      to = nt;
+    }
+  } finally {
+    fs.closeSync(fd);
+  }
+  const done = await graph.post(`/${pageId}/videos`, {
+    token,
+    operation: "page.videos.finish",
+    form: { upload_phase: "finish", upload_session_id: session, ...params },
+  });
+  if (done.success === false)
+    throw new ProviderError("Facebook couldn't finish publishing the video.", {
+      provider: "facebook",
+      kind: "server",
+    });
+  return { id: start.video_id ?? done.id ?? done.video_id };
+}
+
+/**
+ * After a file_url call Meta fetches and processes the file on its side. Read the status a few
+ * times and surface a definite failure (error, upload_failed, expired) now instead of leaving it
+ * unseen. Any other answer, or a read that isn't allowed, is not an error.
+ * https://developers.facebook.com/docs/video-api/guides/reels-publishing ("Get the Upload Status")
+ */
+async function checkVideoStatus(graph, ac, videoId, { sleep, polls = FB_VIDEO_POLLS } = {}) {
+  const wait = sleep ?? delay;
+  const phases = ["uploading_phase", "processing_phase", "publishing_phase"];
+  for (let i = 0; i < polls; i++) {
+    let st;
+    try {
+      st = (
+        await graph.get(`/${videoId}`, {
+          token: ac.tokens.accessToken,
+          operation: "page.video.status",
+          query: { fields: "status" },
+        })
+      ).status;
+    } catch (err) {
+      if (err.kind === "auth" || err.kind === "rate_limit") throw err;
+      return;
+    }
+    if (!st) return;
+    const bad =
+      ["error", "upload_failed", "expired"].includes(st.video_status) ||
+      phases.some((k) => st[k]?.status === "error" || st[k]?.error);
+    if (bad) {
+      const why = phases
+        .map((k) => st[k]?.error?.message ?? st[k]?.errors?.[0]?.message)
+        .find(Boolean);
+      throw new ProviderError(
+        `Facebook couldn't process the video${why ? `: ${why}` : ` (${st.video_status ?? "error"})`}.`,
+        { provider: "facebook", kind: "invalid" },
+      );
+    }
+    const up = st.uploading_phase?.status;
+    if (up === "complete" || up === "completed" || st.video_status === "ready") return;
+    if (i < polls - 1) await wait(FB_VIDEO_POLL_MS);
+  }
+}
+
+/**
+ * Publish or natively schedule one video: file_url when it has a public URL (an own upload becomes
+ * one through a public media link), else the chunked upload of the local file. A file_url that Meta
+ * rejects falls back to the chunked upload when the file is local and nothing is scheduled.
+ */
+async function publishVideo(...args) {
+  try {
+    return await publishVideoInner(...args);
+  } catch (err) {
+    throw withMetaBody(err);
+  }
+}
+
+/**
+ * Keep Meta's own explanation of a failed video call on err.responseBody (secrets masked, 500
+ * characters; the publisher appends it to the variant's last_error). lib/http.js already sets it for
+ * HTTP errors; a Graph error that arrives with HTTP 200 only carries err.detail, so it gets the same
+ * trimErrorBody here.
+ */
+export function withMetaBody(err) {
+  if (!(err instanceof ProviderError) || err.responseBody || err.detail == null) return err;
+  const body = trimErrorBody(err.detail);
+  if (body) err.responseBody = body;
+  return err;
+}
+
+async function publishVideoInner(graph, ac, variant, video, scheduleAt, sched, opts) {
+  const pageId = ac.account.externalId;
+  const params = { description: variant.text || undefined, ...sched };
+  let r;
+  if (video.url) {
+    try {
+      r = await graph.post(`/${pageId}/videos`, {
+        token: ac.tokens.accessToken,
+        operation: "page.videos",
+        form: { file_url: video.url, ...params },
+      });
+    } catch (err) {
+      const refetch = err instanceof ProviderError && err.kind === "invalid";
+      if (!refetch || !video.path || scheduleAt) throw err;
+    }
+    if (r) await checkVideoStatus(graph, ac, r.id, { sleep: opts.sleep });
+  }
+  if (!r) {
+    if (scheduleAt)
+      throw new ProviderError(
+        "Facebook schedules a video only when it can fetch it from a public URL; this one is published at the scheduled time instead.",
+        { provider: "facebook", kind: "invalid" },
+      );
+    r = await uploadVideoChunked(graph, ac, video, params);
+  }
+  if (!r?.id)
+    throw new ProviderError("Facebook didn't return a video id.", {
+      provider: "facebook",
+      kind: "server",
+    });
+  let url = `https://www.facebook.com/${r.id}`;
+  if (!scheduleAt) {
+    try {
+      const v = await graph.get(`/${r.id}`, {
+        token: ac.tokens.accessToken,
+        operation: "page.video.permalink",
+        query: { fields: "permalink_url" },
+      });
+      if (v?.permalink_url)
+        url = /^https?:/i.test(v.permalink_url)
+          ? v.permalink_url
+          : `https://www.facebook.com${v.permalink_url}`;
+    } catch (err) {
+      if (err.kind === "rate_limit" || err.kind === "auth") throw err;
+      // the video is live; a missing permalink is not a failure
+    }
+  }
+  return { externalId: String(r.id), url, scheduledRemote: Boolean(scheduleAt) };
+}
+
 /**
  * Publish (or natively schedule) a Page post.
  * @param {object} ac account context
  * @param {{ text?: string, link?: string, media?: object[] }} variant
- * @param {{ scheduleAt?: string|Date|null, now?: Date }} [opts] scheduleAt => Meta native scheduling
+ * @param {{ scheduleAt?: string|Date|null, now?: Date, sleep?: (ms: number) => Promise<void> }} [opts]
+ *   scheduleAt => Meta native scheduling; sleep is used between video status reads
  */
 export async function publish(ac, variant, opts = {}) {
   const errors = validate(variant);
@@ -108,6 +354,8 @@ export async function publish(ac, variant, opts = {}) {
   const sched = scheduleParams(scheduleAt);
   let postId;
 
+  const video = media.find((m) => m.type === "video");
+  if (video) return publishVideo(graph, ac, variant, video, scheduleAt, sched, opts);
   if (media.length === 0) {
     const r = await graph.post(`/${pageId}/feed`, {
       token,
