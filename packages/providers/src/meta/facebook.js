@@ -268,7 +268,7 @@ async function publishVideo(...args) {
 
 /**
  * Keep Meta's own explanation of a failed video call: the error object, secrets masked, at most 500
- * characters, on `err.responseBody` and appended to the message (which becomes the variant's last_error).
+ * characters, on `err.responseBody` and prefixed to the message (which becomes the variant's last_error).
  */
 export function withMetaBody(err) {
   if (!(err instanceof ProviderError) || err.responseBody || err.detail == null) return err;
@@ -285,7 +285,7 @@ export function withMetaBody(err) {
     .replace(/\b(?:EAA|IGQ|IGAA)[A-Za-z0-9._-]{20,}/g, "REDACTED")
     .replace(/((?:access_token|appsecret_proof|client_secret)=)[^&\s"']+/gi, "$1REDACTED");
   err.responseBody = text.length > 500 ? `${text.slice(0, 500)}...` : text;
-  err.message = `${err.message} [Meta: ${err.responseBody}]`;
+  err.message = `[Meta: ${err.responseBody}] ${err.message}`;
   return err;
 }
 
