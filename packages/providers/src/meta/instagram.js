@@ -147,18 +147,27 @@ async function createContainer(graph, ac, params, operation = "ig.media.create")
 /** Upload a local video to a resumable container: POST rupload.facebook.com/ig-api-upload/{ver}/{container}. */
 async function resumableUpload(ac, containerId, item) {
   const file = readLocal(item);
-  await ac.http.request({
-    provider: "instagram",
-    operation: "ig.rupload",
-    method: "POST",
-    url: `https://rupload.facebook.com/ig-api-upload/${GRAPH_VERSION}/${containerId}`,
-    headers: {
-      authorization: `OAuth ${ac.tokens.accessToken}`,
-      offset: "0",
-      file_size: String(file.size),
-    },
-    body: file.data,
-  });
+  try {
+    await ac.http.request({
+      provider: "instagram",
+      operation: "ig.rupload",
+      method: "POST",
+      url: `https://rupload.facebook.com/ig-api-upload/${GRAPH_VERSION}/${containerId}`,
+      headers: {
+        authorization: `OAuth ${ac.tokens.accessToken}`,
+        offset: "0",
+        file_size: String(file.size),
+      },
+      body: file.data,
+    });
+  } catch (err) {
+    // The resumable upload is only for apps on Facebook Login for Business; plain Facebook Login
+    // gets a 400 here. A 4xx (other than a rate limit) means "give Instagram a public link
+    // instead": the publisher retries the whole post once with video_url.
+    if (err instanceof ProviderError && err.status >= 400 && err.status < 500 && err.status !== 429)
+      err.fallback = "public_link";
+    throw err;
+  }
 }
 
 /** Poll status_code until FINISHED (or fail on ERROR/EXPIRED/timeout). */

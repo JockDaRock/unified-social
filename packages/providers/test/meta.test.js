@@ -527,6 +527,29 @@ describe("instagram", () => {
     expect(out).toMatchObject({ externalId: "M3", url: null });
   });
 
+  it("tags a rejected (4xx) resumable upload so the publisher can fall back to a public link", async () => {
+    const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "us-reel-")), "clip.mp4");
+    fs.writeFileSync(file, Buffer.alloc(100, 1));
+    for (const [status, fallback] of [
+      [400, "public_link"],
+      [403, "public_link"],
+      [429, undefined],
+      [500, undefined],
+    ]) {
+      limitOk();
+      on(mock, G, "POST", `${V}/IG1/media`, 200, { id: "R" + status });
+      on(mock, "https://rupload.facebook.com", "POST", `/ig-api-upload/v26.0/R${status}`, status, {
+        debug_info: { message: "nope" },
+      });
+      const err = await ig
+        .publish(igAc(), { media: [{ type: "video", path: file }] }, { sleep: async () => {} })
+        .catch((e) => e);
+      expect(err.status).toBe(status);
+      expect(err.fallback).toBe(fallback);
+      expect(err.responseBody).toContain("nope");
+    }
+  });
+
   it("fails on container ERROR and on processing timeout", async () => {
     limitOk();
     on(mock, G, "POST", `${V}/IG1/media`, 200, { id: "E1" });

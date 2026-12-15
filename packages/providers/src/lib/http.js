@@ -17,6 +17,39 @@ export class ProviderError extends Error {
   }
 }
 
+const BODY_MAX = 500;
+const SECRET_KEYS =
+  /token|secret|authorization|password|apikey|api_key|client_key|signature|proof|cookie/i;
+
+/**
+ * A short, token-free rendering of a platform's error response body, for last_error and the audit
+ * log. JSON keys that look secret are masked, bearer/OAuth/access-token strings are masked, and the
+ * result is capped at 500 characters. Returns null when the body is empty.
+ * @param {any} data parsed JSON, or { raw: text } when the body was not JSON
+ */
+export function trimErrorBody(data) {
+  if (data === undefined || data === null || data === "") return null;
+  let text;
+  try {
+    text =
+      typeof data === "string"
+        ? data
+        : JSON.stringify(data, (k, v) => (k && SECRET_KEYS.test(k) ? "REDACTED" : v));
+  } catch {
+    return null;
+  }
+  if (!text || text === "{}" || text === "null") return null;
+  text = text
+    .replace(/\b(Bearer|OAuth|Basic)\s+[A-Za-z0-9._~+/=-]{8,}/gi, "$1 REDACTED")
+    .replace(
+      /((?:access_token|refresh_token|client_secret|appsecret_proof|fb_exchange_token|input_token|code)=)[^&\s"']+/gi,
+      "$1REDACTED",
+    )
+    .replace(/\b(?:EAA|IGQ|IGAA|ya29\.)[A-Za-z0-9._-]{20,}/g, "REDACTED");
+  text = text.replace(/\s+/g, " ").trim();
+  return text.length > BODY_MAX ? text.slice(0, BODY_MAX) + "..." : text;
+}
+
 /** Strip secrets from a URL before it is logged or audited. */
 export function redactUrl(url) {
   try {
@@ -100,6 +133,9 @@ export function createHttp(opts = {}) {
         data = { raw: text };
       }
     }
+    const ok = req.ok ? req.ok(res.status, res) : res.ok;
+    // A failed call keeps the platform's own explanation (trimmed, token-free) in the audit log.
+    const responseBody = ok ? null : trimErrorBody(data);
     onCall({
       provider: req.provider,
       operation: req.operation,
@@ -107,8 +143,8 @@ export function createHttp(opts = {}) {
       url: redactUrl(url),
       status: res.status,
       ms: Date.now() - started,
+      ...(responseBody ? { responseBody } : {}),
     });
-    const ok = req.ok ? req.ok(res.status, res) : res.ok;
     if (!ok) {
       const info =
         req.classify?.(res.status, data, res.headers) ??
@@ -120,6 +156,7 @@ export function createHttp(opts = {}) {
           provider: req.provider,
           status: res.status,
           detail: data,
+          responseBody,
           ...info,
         },
       );

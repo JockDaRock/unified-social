@@ -162,9 +162,19 @@ Tunnel), uploaded media works for Instagram from the dashboard, the REST API and
 - **Formats:** JPEG is passed through; PNG is converted to JPEG (transparency on white) once and
   cached in `<data dir>/media/public/`; GIF and WebP are rejected with a clear message. Images over
   8 MB, reels under 3 s or over 15 min, and videos over 300 MB fail validation.
-- **Videos:** Facebook Login accounts keep the resumable upload (no public hosting needed) unless
-  `config.media.publicLinks.instagramVideo` is `"link"`; Instagram Login accounts can only use a
-  link, so their stored videos go by link.
+- **Videos:** Meta only allows the resumable upload (`rupload.facebook.com`) for apps on Facebook
+  Login for Business (a `configId` on the Meta app); plain Facebook Login gets HTTP 400. So when
+  public hosting is available, stored videos go by link for plain Facebook Login and Instagram
+  Login accounts, and Login for Business accounts keep the resumable upload. If a resumable upload
+  is rejected with a 4xx (not a rate limit), the publisher retries the post once with a public link
+  (audit `post.publish_fallback_link`). `config.media.publicLinks.instagramVideo`: `"auto"`
+  (above), `"link"` (always a link) or `"upload"` (resumable upload for Facebook Login accounts).
+- **Failure details:** when a platform call fails, its error body (trimmed to 500 characters, tokens
+  masked) is stored in the variant's `last_error`, in the `post.publish_failed` audit event
+  (`responseBody`) and in the `external.*` audit event of the call.
+- **Editing after a partial publish:** variants that already have a publication record are kept
+  (not deleted or recreated) when the post is edited, and a variant with a publication is never
+  published again (HTTP 409 `already_published`).
 - **Not publicly hosted:** only uploaded or local media without a public link is affected. The
   post editor, `POST /v1/posts`, MCP drafts, Setup status and job failures say Instagram can't get
   the file and give two options: (1) turn on internet mode with your public https address, or
