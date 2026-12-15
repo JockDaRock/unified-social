@@ -37,6 +37,9 @@ export function createSyncScheduler({ db, config, connections, now, discover, br
     const queued = [];
     for (const a of connections.listAccounts({ workspaceId: "all" })) {
       if (a.status === "disconnected" || !getProvider(a.platform)?.implemented) continue;
+      // Authorization is gone (e.g. Google invalid_grant): every sync would only fail and hit
+      // the token endpoint again. Wait for the user to reconnect (which sets it back to connected).
+      if (a.status === "needs_reauth") continue;
       // X reads are billed; LinkedIn's daily call limits are small (Development tier).
       const inboxMin =
         a.platform === "x"
@@ -135,7 +138,8 @@ export function createJobHandlers(svc) {
     publish: async (payload) => svc.posts.publishVariant(payload.variantId),
     confirm_remote: async (payload) => svc.posts.confirmRemote(payload.variantId),
     sync_inbox: async (payload) => svc.inbox.syncAccount(payload.accountId),
-    sync_metrics: async (payload) => svc.analytics.syncAccount(payload.accountId),
+    sync_metrics: async (payload) =>
+      svc.analytics.syncAccount(payload.accountId, { postDays: payload.postDays }),
     backfill_metrics: async (payload) =>
       svc.analytics.backfillStep(payload.accountId, { cursor: payload.cursor, run: payload.run }),
     refresh_tokens: async () => {

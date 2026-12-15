@@ -56,7 +56,7 @@ export const tiktokGuide = {
     },
     {
       title: "Comments and official insights: TikTok Accounts API",
-      body: "Draft publishing uses this Login Kit app. Comments and official business insights use a separate developer app on business-api.tiktok.com. After TikTok approves that app, open Setup → TikTok Accounts API, paste the App ID and Secret, and connect from your public HTTPS address (internet mode). It attaches to this same TikTok account and does not replace this login.",
+      body: "Draft publishing uses this Login Kit app. Comments and official business insights use a separate developer app on business-api.tiktok.com. After TikTok approves that app, open Setup → TikTok Accounts API, paste the App ID and Secret, and connect from https://social.example.com. It attaches to this same TikTok account and does not replace this login.",
     },
   ],
   pasteRedirect:

@@ -889,6 +889,96 @@
         }
       }
     },
+    "/v1/oauth/{connector}/reconnect": {
+      "post": {
+        "summary": "Reconnect an existing account: start OAuth tied to that row, then update its tokens in place when the same account comes back.",
+        "tags": [
+          "setup"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "accountId"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "accountId": {
+                    "type": "integer",
+                    "minimum": 1
+                  }
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "meta",
+                "x",
+                "instagram_login",
+                "linkedin",
+                "linkedin_cma",
+                "youtube",
+                "tiktok",
+                "tiktok_business"
+              ]
+            },
+            "in": "path",
+            "name": "connector",
+            "required": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "authorizeUrl": {
+                      "type": "string"
+                    },
+                    "redirectUri": {
+                      "type": "string"
+                    },
+                    "expiresInSec": {
+                      "type": "integer"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "additionalProperties": true
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/oauth/{connector}/token": {
       "post": {
         "summary": "Fallback: discover accounts from a pasted user token (Meta Graph API Explorer)",

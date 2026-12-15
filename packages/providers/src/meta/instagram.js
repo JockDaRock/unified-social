@@ -447,4 +447,116 @@ export async function fetchMetrics(ac, { since, until, history = false }) {
   return { snapshots, skipped };
 }
 
+/**
+ * Per-media lifetime insights (IG Media insights:
+ * https://developers.facebook.com/docs/instagram-platform/reference/instagram-media/insights).
+ * views replaced impressions for media created after July 2, 2024. All of these are available for
+ * FEED posts (images and carousel albums; insights exist on the album, not its children) and REELS.
+ */
+export const IG_MEDIA_METRICS = [
+  "views",
+  "reach",
+  "total_interactions",
+  "likes",
+  "comments",
+  "shares",
+  "saved",
+];
+const IG_MEDIA_CORE = ["views", "total_interactions"];
+// "Media posted before business account conversion" (IG error 100, subcode 2108006).
+const IG_PRE_PROFESSIONAL = 2108006;
+
+const insightValue = (s) =>
+  typeof s?.total_value?.value === "number"
+    ? s.total_value.value
+    : typeof s?.values?.[0]?.value === "number"
+      ? s.values[0].value
+      : null;
+
+/**
+ * Lifetime insights for each given published media, as post-level snapshots dated today (UTC)
+ * keyed by the media id. A metric the media type rejects is retried with the core metrics
+ * (views, total_interactions), then one by one. One failing media is noted in `failed` and never
+ * stops the others; a rate limit stops the loop (the next daily sync reads the rest).
+ * @param {object} ac account context
+ * @param {{ externalId: string }[]} posts
+ * @param {{ sleep?: (ms: number) => Promise<void>, gapMs?: number, now?: Date }} [opts]
+ */
+export async function fetchPostMetrics(ac, posts, { sleep, gapMs = 200, now = new Date() } = {}) {
+  const graph = graphFor(ac);
+  const token = ac.tokens.accessToken;
+  const date = now.toISOString().slice(0, 10);
+  const snapshots = [];
+  const failed = [];
+  let read = 0;
+  const insights = async (id, metrics) =>
+    (
+      await graph.get(`/${id}/insights`, {
+        token,
+        operation: "ig.media.insights",
+        query: { metric: metrics.join(",") },
+      })
+    ).data ?? [];
+  for (let i = 0; i < posts.length; i++) {
+    const externalId = String(posts[i].externalId);
+    if (i > 0 && sleep && gapMs) await sleep(gapMs);
+    try {
+      let series;
+      let partial = false;
+      try {
+        series = await insights(externalId, IG_MEDIA_METRICS);
+      } catch (err) {
+        if (err.kind !== "invalid" || err.subcode === IG_PRE_PROFESSIONAL) throw err;
+        partial = true;
+        try {
+          series = await insights(externalId, IG_MEDIA_CORE);
+        } catch (e) {
+          if (e.kind !== "invalid" || e.subcode === IG_PRE_PROFESSIONAL) throw e;
+          series = [];
+          for (const m of IG_MEDIA_CORE) {
+            try {
+              series.push(...(await insights(externalId, [m])));
+            } catch (e2) {
+              if (e2.kind !== "invalid") throw e2;
+            }
+          }
+        }
+      }
+      const rows = [];
+      for (const s of series) {
+        const v = insightValue(s);
+        if (v != null)
+          rows.push({ targetType: "post", externalId, metric: s.name, date, value: v });
+      }
+      if (!rows.length) {
+        failed.push({ externalId, reason: "No insights returned for this media" });
+        continue;
+      }
+      snapshots.push(...rows);
+      read++;
+      if (partial)
+        failed.push({ externalId, partial: true, reason: "Only some metrics were available" });
+    } catch (err) {
+      if (err.kind === "rate_limit") {
+        failed.push(
+          ...posts.slice(i).map((p) => ({
+            externalId: String(p.externalId),
+            reason: `Not read: ${err.message}`,
+          })),
+        );
+        break;
+      }
+      failed.push({
+        externalId,
+        reason:
+          err.subcode === IG_PRE_PROFESSIONAL
+            ? "Posted before the account became a professional account; Instagram has no insights for it"
+            : err.message,
+        kind: err.kind ?? null,
+      });
+    }
+  }
+  return { snapshots, read, failed };
+}
+
 const toUnix = (d) => Math.floor(new Date(d).getTime() / 1000);

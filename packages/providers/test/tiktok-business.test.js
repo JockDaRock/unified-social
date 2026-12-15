@@ -9,7 +9,10 @@ import {
   exchangeCode,
   refreshTokens,
 } from "../src/tiktok-business/oauth.js";
-import { classifyBusinessError, TTB_API } from "../src/tiktok-business/client.js";
+import {
+  classifyBusinessError,
+  TTB_API,
+} from "../src/tiktok-business/client.js";
 import { tiktokBusinessConnector } from "../src/tiktok-business/connector.js";
 import { TTB_SCOPES, tiktokBusinessGuide } from "../src/tiktok-business/guide.js";
 import * as tt from "../src/tiktok/adapter.js";

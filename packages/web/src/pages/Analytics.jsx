@@ -14,7 +14,14 @@ import { fmt, pct, signed } from "../lib/format.js";
 import { LineChart, Mini, rng } from "../lib/charts.jsx";
 import { useApp } from "../state/app.jsx";
 import { useApi } from "../state/useApi.js";
-import { AiOffNote, EmptyState, Notice, Seg, useAction } from "../ui/common.jsx";
+import {
+  AiOffNote,
+  EmptyState,
+  NeedsReconnectBanner,
+  Notice,
+  Seg,
+  useAction,
+} from "../ui/common.jsx";
 import { UserAnalytics, ViewSwitch } from "./UserAnalytics.jsx";
 
 const RANGES = [
@@ -555,6 +562,7 @@ function RealAnalytics() {
           ) : null
         }
       />
+      <NeedsReconnectBanner accounts={app.liveAccounts} />
       {app.liveAccounts.length === 0 && (
         <div className="card" style={{ marginBottom: 14 }}>
           <EmptyState

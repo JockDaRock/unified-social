@@ -43,7 +43,7 @@ beforeEach(async () => {
   svc = app.svc;
   owner = { host, authorization: `Bearer ${ctx.config.apiToken}` };
 
-  svc.apps.putApp("meta", { clientId: "1234567", clientSecret: "test-meta-app-secret" });
+  svc.apps.putApp("meta", { clientId: "1234567", clientSecret: "APPSECRET" });
   svc.apps.putApp("x", { clientId: "Q2xpZW50SUQxMjM0NTY", extra: { clientType: "public" } });
   const future = new Date(Date.now() + 3600_000).toISOString();
   ids = {
@@ -147,7 +147,7 @@ describe("scheduleJob (jobs package)", () => {
 });
 
 describe("rescheduling for the same time keeps a live publish job", () => {
-  it("rescheduled-after-edit case: the edited post holds the newest variant row id; then a fake-clock run publishes it", async () => {
+  it("post 155 case: the edited post holds the newest variant row id; then a fake-clock run publishes it", async () => {
     const at = T();
     const a = await draft([{ accountId: ids.x }], "first");
     const b = await draft([{ accountId: ids.x }], "second");
@@ -290,7 +290,7 @@ describe("safety net (read-only)", () => {
     );
     await approveAt(ok.id, at);
     await approveAt(bad.id, at);
-    legacyCancel(bad.id); // leftover cancelled job: post stays Scheduled
+    legacyCancel(bad.id); // post 155's state: Scheduled, its only job cancelled
     const snap = () =>
       JSON.stringify([
         ctx.db.prepare("SELECT * FROM jobs ORDER BY id").all(),

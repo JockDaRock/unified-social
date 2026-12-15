@@ -3,7 +3,7 @@
  *
  * A post in Scheduled must have, for every target that isn't published yet, a live publish job
  * (queued or running) or a native schedule on the platform. If one doesn't, the post would sit in
- * Scheduled forever and never go out (a Scheduled post with no live job). This check
+ * Scheduled forever and never go out (what happened to post 155 on Nov 26, 2026). This check
  * only logs a warning; it never publishes, re-queues or changes any data. The same list is
  * available read-only at GET /v1/posts/scheduler-check.
  *

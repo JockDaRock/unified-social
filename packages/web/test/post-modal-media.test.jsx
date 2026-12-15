@@ -16,8 +16,8 @@ const SETTINGS = {
 const LI = {
   id: 13,
   platform: "linkedin",
-  handle: "acmedev",
-  displayName: "Acme Dev",
+  handle: "devnet",
+  displayName: "DevNet",
   status: "connected",
 };
 const X = {
@@ -29,7 +29,7 @@ const X = {
 };
 const MAC_PATH = "/Users/alex/Pictures/launch-day.png";
 const MAIN = `Long LinkedIn copy. ${"More detail about the skills. ".repeat(30)}`;
-const X_TEXT = "Short X copy about Acme skills #AcmeDev";
+const X_TEXT = "Short X copy about Acme skills #Dev";
 const missing = { type: "image", path: MAC_PATH, altText: "Acme skills", missing: true };
 const POST7 = () => ({
   id: 7,

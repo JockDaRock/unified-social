@@ -51,7 +51,7 @@ beforeEach(async () => {
   svc = app.svc;
   owner = { host, authorization: `Bearer ${ctx.config.apiToken}` };
   agent = { host, authorization: `Bearer ${ctx.config.agentToken}` };
-  svc.apps.putApp("meta", { clientId: "1234567", clientSecret: "test-meta-app-secret" });
+  svc.apps.putApp("meta", { clientId: "1234567", clientSecret: "APPSECRET" });
   svc.apps.putApp("x", { clientId: "Q2xpZW50SUQxMjM0NTY", extra: { clientType: "public" } });
 });
 afterEach(async () => {

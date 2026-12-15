@@ -45,7 +45,7 @@ export const TTB_SCOPE_REASONS = {
 export const tiktokBusinessGuide = {
   title: "TikTok Accounts API (TikTok API for Business)",
   summary:
-    "A separate developer app on business-api.tiktok.com, used for comments and official business insights. Draft publishing stays on the TikTok (Login Kit) card. Connect from your public HTTPS address (internet mode) — this API does not accept a 127.0.0.1 redirect.",
+    "A separate developer app on business-api.tiktok.com, used for comments and official business insights. Draft publishing stays on the TikTok (Login Kit) card. Connect from https://social.example.com — this API does not accept a 127.0.0.1 redirect.",
   redirectNote:
     "Register this redirect URL exactly, including the trailing slash. TikTok requires https, a trailing slash, and no port. Do not register the 127.0.0.1 Login Kit address here.",
   docs: [
@@ -79,11 +79,11 @@ export const tiktokBusinessGuide = {
     },
     {
       title: "Paste the App ID and Secret, then connect",
-      body: "From My Apps → App Detail → Basic Information, copy the App ID and Secret into the fields on this page, save, then Connect. Approve the permissions on TikTok. If an account with the same @username is already connected through Login Kit, this attaches comments and insights to it and does not replace your draft-publishing login. Connect from your public HTTPS address (not 127.0.0.1).",
+      body: "From My Apps → App Detail → Basic Information, copy the App ID and Secret into the fields on this page, save, then Connect. Approve the permissions on TikTok. If an account with the same @username is already connected through Login Kit, this attaches comments and insights to it and does not replace your draft-publishing login. Connect from https://social.example.com (not 127.0.0.1).",
     },
   ],
   pasteRedirect:
-    "If the browser shows an error page after you approve on TikTok, copy the full address from the address bar (it starts with your public HTTPS address and contains auth_code= or code=) and paste it here. The code works once and expires in 10 minutes.",
+    "If the browser shows an error page after you approve on TikTok, copy the full address from the address bar (it starts with https://social.example.com and contains auth_code= or code=) and paste it here. The code works once and expires in 10 minutes.",
   notes: [
     "This is a separate portal and app from Desktop Login Kit on developers.tiktok.com.",
     "The redirect URL must be https, end with a trailing slash, and must not include a port.",

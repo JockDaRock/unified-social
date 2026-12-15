@@ -2,6 +2,32 @@ import { useEffect, useState } from "react";
 import { Icon } from "../lib/icons.jsx";
 import { useApp } from "../state/app.jsx";
 
+/** Setup page for a connected account (connector id, e.g. youtube, not always the platform). */
+export function setupHref(a) {
+  return `#/setup/${a.connector || a.platform}`;
+}
+
+/** Compact banner when one or more accounts need a reconnect, linking to Setup. */
+export function NeedsReconnectBanner({ accounts }) {
+  const list = (accounts ?? []).filter((a) => a.status === "needs_reauth");
+  if (!list.length) return null;
+  const a = list[0];
+  const more =
+    list.length > 1 ? ` and ${list.length - 1} other account${list.length === 2 ? "" : "s"}` : "";
+  const who = a.handle ?? a.displayName ?? a.platform;
+  return (
+    <div style={{ marginBottom: 14 }} data-testid="needs-reconnect-banner">
+      <Notice kind="warn">
+        @{who} needs a reconnect{more}.{" "}
+        <a className="lnk" href={setupHref(a)} data-testid="needs-reconnect-banner-link">
+          Open Setup to reconnect
+        </a>
+        .
+      </Notice>
+    </div>
+  );
+}
+
 export function Notice({ kind = "info", children, testid }) {
   const icon = { ok: "check", bad: "alert", warn: "alert", info: "info" }[kind];
   return (

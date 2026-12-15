@@ -72,21 +72,44 @@ function friendlyQuota(bucket, used, limit, units) {
   );
 }
 
+/**
+ * One refresh in flight per account context. A sync can issue several YouTube calls at once; they
+ * share one refresh instead of each posting the refresh token to Google.
+ */
+const inflightRefresh = new WeakMap();
+
+function refreshOnce(ac) {
+  let p = inflightRefresh.get(ac);
+  if (!p) {
+    p = refreshTokens(ac)
+      .then((next) => {
+        // Keep the caller's context current so clients created later (e.g. listOwnPosts inside
+        // fetchInbox) don't refresh the same expired access token a second time.
+        ac.tokens = { ...ac.tokens, ...next };
+        ac.saveTokens?.(ac.tokens);
+        return ac.tokens;
+      })
+      .finally(() => inflightRefresh.delete(ac));
+    inflightRefresh.set(ac, p);
+  }
+  return p;
+}
+
 export function createYoutubeClient(ac) {
   const http = ac.http;
-  let tokens = ac.tokens;
+  // Read tokens from the shared context on every use, not a copy taken at creation.
+  const current = () => ac.tokens ?? {};
 
   async function authHeaders() {
-    return { authorization: `Bearer ${tokens.accessToken}` };
+    return { authorization: `Bearer ${current().accessToken}` };
   }
 
   async function refreshIfNeeded() {
+    const tokens = current();
     const exp = tokens.expiresAt ? Date.parse(tokens.expiresAt) : 0;
     if (exp && exp - Date.now() > 60_000) return;
     if (!tokens.refreshToken) return;
-    const next = await refreshTokens({ ...ac, tokens });
-    tokens = { ...tokens, ...next };
-    ac.saveTokens?.(tokens);
+    await refreshOnce(ac);
   }
 
   async function request(opts) {
@@ -100,14 +123,14 @@ export function createYoutubeClient(ac) {
         ...opts,
         headers: { ...(await authHeaders()), ...(opts.headers ?? {}) },
       });
+    const sent = current().accessToken;
     let res;
     try {
       res = await doCall();
     } catch (err) {
-      if (err?.kind === "auth" && tokens.refreshToken) {
-        const next = await refreshTokens({ ...ac, tokens });
-        tokens = { ...tokens, ...next };
-        ac.saveTokens?.(tokens);
+      if (err?.kind === "auth" && current().refreshToken) {
+        // If a concurrent call already replaced the access token, just retry with the new one.
+        if (current().accessToken === sent) await refreshOnce(ac);
         res = await doCall();
       } else {
         throw err;
@@ -126,7 +149,7 @@ export function createYoutubeClient(ac) {
     });
   }
 
-  return { request, api, tokens: () => tokens };
+  return { request, api, tokens: current };
 }
 
 export { friendlyQuota };

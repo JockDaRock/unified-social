@@ -9,7 +9,7 @@ import { go } from "../router.js";
 import { Icon, PIcon, initials } from "../lib/icons.jsx";
 import { useApp } from "../state/app.jsx";
 import { useDemo } from "../state/demo-store.js";
-import { Modal, statusDot } from "./common.jsx";
+import { Modal, setupHref, statusDot } from "./common.jsx";
 import { NewWorkspaceModal, WsMark } from "../pages/Workspaces.jsx";
 
 export const VIEWS = [
@@ -276,7 +276,7 @@ export function Sidebar({ current }) {
       <div>
         {accounts.map((a) => (
           <div className="acct" key={a.id} title={a.note ?? a.lastError ?? a.status}>
-            <a href={demo ? "#/accounts" : `#/setup/${a.platform === "x" ? "x" : "meta"}`}>
+            <a href={demo ? "#/accounts" : setupHref(a)}>
               <PIcon p={a.platform} s={18} />
               <span className="ell">{a.handle ?? a.displayName}</span>
               <span className={`st ${statusDot(a.status)}`} />
@@ -449,7 +449,7 @@ function useNotifications() {
         k: `a${a.id}`,
         icon: "alert",
         text: `${a.handle ?? a.displayName} needs attention: ${a.lastError ?? a.status}`,
-        href: `#/setup/${a.platform === "x" ? "x" : "meta"}`,
+        href: setupHref(a),
       });
   const missed = (app.posts ?? []).filter((p) => p.status === "missed").length;
   if (missed)

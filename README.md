@@ -115,7 +115,7 @@ Contact the maintainer privately first.
 - **Inbox**: recent posts with comments and replies, Page visitor posts, and mentions, synced
   from Facebook, Instagram and X. Replies go out only after you approve them.
 - **Analytics**: daily snapshots per account and per post. New installs sync at 07:00 and 18:00
-  in `sync.timeZone` (default America/Chicago); you can change the times in settings.
+  in `sync.timeZone` (default America/Chicago); you can change the times in settings. Facebook and Instagram posts also store per-post views, reach and engagement for the last 90 days. A YouTube account that needs a new sign-in shows a one-click Reconnect.
 - **Workspaces**: separate brands or clients, each with its own accounts, posts, inbox,
   analytics, topics, activity log and agent (MCP) key. Developer apps are shared.
 - **Move or share accounts between workspaces** (owner only).

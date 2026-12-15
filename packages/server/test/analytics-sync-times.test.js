@@ -55,11 +55,11 @@ beforeEach(async () => {
   app = await buildServer({ ctx, fetch: mock.fetch });
   svc = app.svc;
   owner = { host, authorization: `Bearer ${ctx.config.apiToken}` };
-  svc.apps.putApp("meta", { clientId: "1234567", clientSecret: "test-meta-app-secret" });
+  svc.apps.putApp("meta", { clientId: "1234567", clientSecret: "APPSECRET" });
   svc.apps.putApp("x", { clientId: "Q2xpZW50SUQxMjM0NTY", extra: { clientType: "public" } });
   svc.apps.putApp("youtube", {
     clientId: "1234567890-abcdef.apps.googleusercontent.com",
-    clientSecret: "test-youtube-client-secret",
+    clientSecret: "GOCSPX-secret",
   });
   ids = {
     x: seed("x", "42", "alex", "x"),

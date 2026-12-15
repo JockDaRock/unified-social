@@ -34,7 +34,7 @@ let net;
 function routes(path, method) {
   if (path === "/health") return { status: "ok", via: health };
   if (path === "/pairing/claim")
-    return method === "POST" ? { token: "usd_test_device_token", device: { id: 3 } } : {};
+    return method === "POST" ? { token: "usd_devtoken", device: { id: 3 } } : {};
   if (path === "/network/pairing-codes")
     return { code: "ABCD-EFGH", expiresAt: new Date(Date.now() + 600_000).toISOString() };
   if (method === "DELETE") return { id: 2, revokedAt: "now" };
@@ -156,7 +156,7 @@ describe("Pairing from another device", () => {
     fireEvent.change(await screen.findByTestId("pair-code"), { target: { value: "abcd-efgh" } });
     fireEvent.click(screen.getByTestId("pair-submit"));
     await waitFor(() =>
-      expect(localStorage.getItem("unified-social.device-token")).toBe("usd_test_device_token"),
+      expect(localStorage.getItem("unified-social.device-token")).toBe("usd_devtoken"),
     );
     const claim = calls.find((c) => c.path === "/pairing/claim");
     expect(JSON.parse(claim.body).code).toBe("abcd-efgh");
@@ -171,14 +171,14 @@ describe("Pairing from another device", () => {
 
   it("a paired device sends its device token and Setup explains OAuth stays on the PC", async () => {
     health = "lan";
-    localStorage.setItem("unified-social.device-token", "usd_test_device_token");
+    localStorage.setItem("unified-social.device-token", "usd_devtoken");
     window.location.hash = "#/setup";
     render(<App />);
     expect((await screen.findByTestId("setup-remote-note")).textContent).toMatch(
       /only works on the PC/,
     );
     const c = calls.find((x) => x.path === "/workspaces");
-    expect(c.headers.authorization).toBe("Bearer usd_test_device_token");
+    expect(c.headers.authorization).toBe("Bearer usd_devtoken");
   });
 });
 

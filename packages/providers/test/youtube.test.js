@@ -380,3 +380,76 @@ describe("pacificDay", () => {
     expect(pacificDay(new Date("2026-11-16T08:30:00Z"))).toBe("2026-11-16");
   });
 });
+
+describe("YouTube token refresh is shared across clients", () => {
+  const expired = () => new Date(Date.now() - 1000).toISOString();
+  const routes = (refreshRes) => [
+    ["POST", "https://oauth2.googleapis.com/token", refreshRes],
+    ["GET", "https://www.googleapis.com/youtube/v3/", { status: 200, data: { items: [] } }],
+  ];
+  const refreshes = (http) =>
+    http.calls.filter((c) => String(c.url).startsWith("https://oauth2.googleapis.com/token"))
+      .length;
+
+  it("refreshes once when a later client reuses the same account context (inbox + own posts)", async () => {
+    const http = fakeHttp(routes({ status: 200, data: { access_token: "AT2", expires_in: 3600 } }));
+    const saved = [];
+    const ac = {
+      app: { clientId: "cid", clientSecret: "sec" },
+      tokens: { accessToken: "AT1", refreshToken: "RT", expiresAt: expired() },
+      http,
+      saveTokens: (t) => saved.push(t),
+    };
+    await createYoutubeClient(ac).api("commentThreads.list", "/commentThreads");
+    await createYoutubeClient(ac).api("playlistItems.list", "/playlistItems");
+    expect(refreshes(http)).toBe(1);
+    expect(saved).toHaveLength(1);
+    expect(ac.tokens.accessToken).toBe("AT2");
+    expect(ac.tokens.refreshToken).toBe("RT"); // Google omitted it: keep the stored one
+  });
+
+  it("shares one in-flight refresh between concurrent calls", async () => {
+    const inner = fakeHttp(
+      routes({ status: 200, data: { access_token: "AT2", expires_in: 3600 } }),
+    );
+    const http = {
+      calls: inner.calls,
+      async request(req) {
+        if (String(req.url).startsWith("https://oauth2.googleapis.com/token"))
+          await new Promise((r) => setTimeout(r, 20)); // slow token endpoint
+        return inner.request(req);
+      },
+    };
+    const ac = {
+      app: { clientId: "cid", clientSecret: "sec" },
+      tokens: { accessToken: "AT1", refreshToken: "RT", expiresAt: expired() },
+      http,
+    };
+    await Promise.all([
+      createYoutubeClient(ac).api("commentThreads.list", "/commentThreads"),
+      createYoutubeClient(ac).api("videos.list", "/videos"),
+      createYoutubeClient(ac).api("playlistItems.list", "/playlistItems"),
+    ]);
+    expect(refreshes(http)).toBe(1);
+  });
+
+  it("surfaces invalid_grant as an auth error after a single refresh attempt", async () => {
+    const http = fakeHttp(
+      routes({
+        status: 400,
+        data: { error: "invalid_grant", error_description: "Token has been expired or revoked." },
+      }),
+    );
+    const ac = {
+      app: { clientId: "cid", clientSecret: "sec" },
+      tokens: { accessToken: "AT1", refreshToken: "RT", expiresAt: expired() },
+      http,
+    };
+    const err = await createYoutubeClient(ac)
+      .api("commentThreads.list", "/commentThreads")
+      .catch((e) => e);
+    expect(err.kind).toBe("auth");
+    expect(err.message).toMatch(/expired or revoked/);
+    expect(refreshes(http)).toBe(1);
+  });
+});

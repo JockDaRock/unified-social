@@ -116,7 +116,7 @@ describe("MCP media", () => {
         return Buffer.from([0x89, 0x50, 0x4e, 0x47]);
       },
     });
-    const file = "C:\\Users\\alex\\Pictures\\launch-day.png";
+    const file = "C:\\Users\\alex\\Pictures\\skills.png";
     const r = await client.callTool({
       name: "propose_post",
       arguments: {
@@ -133,7 +133,7 @@ describe("MCP media", () => {
     });
     expect(r.isError).toBeFalsy();
     expect(reads).toEqual([file]); // read once for both accounts
-    expect(calls[0].path).toBe("/media/upload?name=launch-day.png");
+    expect(calls[0].path).toBe("/media/upload?name=skills.png");
     expect(calls[0].opts.raw.contentType).toBe("image/png");
     expect(calls[1].path).toBe("/posts");
     expect(calls[1].opts.body.variants).toEqual([

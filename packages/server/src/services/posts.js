@@ -726,7 +726,7 @@ export function createPostsService({ db, connections, audit, now, sleep, media, 
         }
       } else {
         // scheduleJob revives a cancelled / missed / failed job with the same key instead of
-        // returning it as if it were live (a previous bug that treated a cancelled job as live), and never duplicates one.
+        // returning it as if it were live (the Nov 26 post 155 bug), and never duplicates one.
         const job = scheduleJob(db, {
           type: "publish",
           payload: { postId: id, variantId: v.id, platform: v.platform },

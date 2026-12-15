@@ -99,7 +99,7 @@ const saveApp = () =>
     headers: owner,
     payload: {
       clientId: "client-123456",
-      clientSecret: "test-client-secret-not-real",
+      clientSecret: "SUPER-SECRET-VALUE",
       extra: { clientType: "confidential" },
     },
   });
@@ -137,18 +137,18 @@ describe("setup wizard API", () => {
       hasSecret: true,
       redirectUri: "http://127.0.0.1:4777/oauth/x/callback",
     });
-    expect(res.body).not.toContain("test-client-secret");
+    expect(res.body).not.toContain("SUPER-SECRET");
     const row = ctx.db.prepare("SELECT * FROM developer_apps").get();
-    expect(JSON.stringify(row)).not.toContain("test-client-secret");
+    expect(JSON.stringify(row)).not.toContain("SUPER-SECRET");
     const secret = ctx.db
       .prepare("SELECT ciphertext FROM secrets WHERE id = ?")
       .get(row.secret_ref);
-    expect(Buffer.from(secret.ciphertext).toString("utf8")).not.toContain("test-client-secret");
-    expect(ctx.vault.get(row.secret_ref)).toBe("test-client-secret-not-real");
+    expect(Buffer.from(secret.ciphertext).toString("utf8")).not.toContain("SUPER-SECRET");
+    expect(ctx.vault.get(row.secret_ref)).toBe("SUPER-SECRET-VALUE");
     const view = await app.inject({ url: "/v1/setup/platforms/x", headers: owner });
-    expect(view.body).not.toContain("test-client-secret");
+    expect(view.body).not.toContain("SUPER-SECRET");
     expect(fs.readFileSync(path.join(ctx.dataDir, "config.json"), "utf8")).not.toContain(
-      "test-client-secret",
+      "SUPER-SECRET",
     );
   });
 

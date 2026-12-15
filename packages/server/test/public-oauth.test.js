@@ -122,12 +122,71 @@ describe("OAuth through the public (internet-mode) address", () => {
       method: "PUT",
       url: "/v1/developer-apps/tiktok",
       headers: owner,
-      payload: { clientId: "awtiktokclientkey", clientSecret: "test-tiktok-client-secret" },
+      payload: { clientId: "awtiktokclientkey", clientSecret: "s3cret-s3cret" },
     });
     const s = await ownerSession();
     const tt = await remote("POST", "/v1/oauth/tiktok/start", s);
     expect(tt.statusCode).toBe(403);
     expect(tt.json().message).toMatch(/SSH tunnel/);
     expect((await remote("GET", "/oauth/tiktok/callback?state=a&code=b")).statusCode).toBe(403);
+  });
+
+  it("reconnects a YouTube account over the internet using the existing public callback URI", async () => {
+    const API = "https://www.googleapis.com";
+    const OAUTH = "https://oauth2.googleapis.com";
+    app.svc.apps.putApp("youtube", {
+      clientId: "1234567890-abcdef.apps.googleusercontent.com",
+      clientSecret: "GOCSPX-secret",
+    });
+    const ytId = Number(
+      ctx.db
+        .prepare(
+          "INSERT INTO social_accounts (platform, external_id, handle, display_name, token_ref, refresh_token_ref, token_expires_at, workspace_id, connector, meta, status, last_error) VALUES ('youtube','UC123','chan','chan',?,?,?,1,'youtube',?,'needs_reauth','expired')",
+        )
+        .run(
+          ctx.vault.put("OLDAT"),
+          ctx.vault.put("OLDRT"),
+          new Date().toISOString(),
+          JSON.stringify({ channelId: "UC123" }),
+        ).lastInsertRowid,
+    );
+    const admin = await makeUser(app.svc, "ada2", { 1: "admin" });
+    expect(
+      (
+        await remote("POST", "/v1/oauth/youtube/reconnect", bearer(admin.token), {
+          accountId: ytId,
+        })
+      ).json().error,
+    ).toBe("owner_only");
+    const s = await ownerSession();
+    const start = await remote("POST", "/v1/oauth/youtube/reconnect", s, { accountId: ytId });
+    expect(start.statusCode).toBe(200);
+    expect(start.json().redirectUri).toBe(`${PUB}/oauth/youtube/callback`);
+    const au = new URL(start.json().authorizeUrl);
+    expect(au.searchParams.get("redirect_uri")).toBe(`${PUB}/oauth/youtube/callback`);
+    on(mock, OAUTH, "POST", "/token", 200, {
+      access_token: "NEWAT",
+      refresh_token: "NEWRT",
+      expires_in: 3600,
+    });
+    on(mock, API, "GET", "/youtube/v3/channels", 200, {
+      items: [
+        {
+          id: "UC123",
+          snippet: { title: "Chan", customUrl: "@chan" },
+          contentDetails: { relatedPlaylists: { uploads: "UU123" } },
+        },
+      ],
+    });
+    const cb = await remote(
+      "GET",
+      `/oauth/youtube/callback?state=${au.searchParams.get("state")}&code=C`,
+    );
+    expect(cb.statusCode).toBe(302);
+    expect(cb.headers.location).toBe(`${PUB}/#/setup/youtube?reconnected=${ytId}&workspace=1`);
+    const row = ctx.db
+      .prepare("SELECT status, last_error FROM social_accounts WHERE id = ?")
+      .get(ytId);
+    expect(row).toEqual({ status: "connected", last_error: null });
   });
 });

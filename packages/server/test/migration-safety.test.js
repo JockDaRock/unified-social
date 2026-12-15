@@ -215,6 +215,7 @@ describe("users & roles migration is safe for existing data and access", () => {
       "021_public_media_links.sql",
       "022_post_attribution.sql",
       "023_mcp_posts_ai_origin.sql",
+      "024_oauth_reconnect.sql",
     ]);
     expect(snapshot(ctx.db)).toEqual(snap);
     expect(
@@ -381,6 +382,7 @@ describe("users & roles migration is safe for existing data and access", () => {
       "021_public_media_links.sql",
       "022_post_attribution.sql",
       "023_mcp_posts_ai_origin.sql",
+      "024_oauth_reconnect.sql",
     ]);
     expect(snapshot(ctx.db)).toEqual(snap);
     expect(verifyData(ctx.db)).toEqual(verifyBefore);
@@ -444,6 +446,7 @@ describe("users & roles migration is safe for existing data and access", () => {
       "021_public_media_links.sql",
       "022_post_attribution.sql",
       "023_mcp_posts_ai_origin.sql",
+      "024_oauth_reconnect.sql",
     ]);
     expect(snapshot(ctx.db)).toEqual(snap);
     expect(verifyData(ctx.db)).toEqual(verifyBefore);
@@ -482,6 +485,7 @@ describe("users & roles migration is safe for existing data and access", () => {
       "021_public_media_links.sql",
       "022_post_attribution.sql",
       "023_mcp_posts_ai_origin.sql",
+      "024_oauth_reconnect.sql",
     ]);
     expect(snapshot(ctx.db)).toEqual(snap);
     expect(verifyData(ctx.db)).toEqual(verifyBefore);
@@ -521,6 +525,7 @@ describe("users & roles migration is safe for existing data and access", () => {
       "021_public_media_links.sql",
       "022_post_attribution.sql",
       "023_mcp_posts_ai_origin.sql",
+      "024_oauth_reconnect.sql",
     ]);
     expect(snapshot(ctx.db)).toEqual(snap);
     expect(verifyData(ctx.db)).toEqual(verifyBefore);

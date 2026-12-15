@@ -42,6 +42,7 @@ export const facebook = {
   fetchInbox: fb.fetchInbox,
   reply: fb.reply,
   fetchMetrics: fb.fetchMetrics,
+  fetchPostMetrics: fb.fetchPostMetrics,
 };
 
 export const instagram = {
@@ -66,6 +67,7 @@ export const instagram = {
   fetchInbox: ig.fetchInbox,
   reply: ig.reply,
   fetchMetrics: ig.fetchMetrics,
+  fetchPostMetrics: ig.fetchPostMetrics,
   checkPublishingLimit: ig.checkPublishingLimit,
 };
 

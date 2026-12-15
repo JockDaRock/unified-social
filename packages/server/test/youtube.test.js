@@ -23,7 +23,7 @@ beforeEach(async () => {
   agent = { host, authorization: `Bearer ${ctx.config.agentToken}` };
   svc.apps.putApp("youtube", {
     clientId: "1234567890-abcdef.apps.googleusercontent.com",
-    clientSecret: "test-youtube-client-secret",
+    clientSecret: "GOCSPX-secret",
   });
   const future = new Date(Date.now() + 3600_000).toISOString();
   accountId = Number(

@@ -335,5 +335,144 @@ export async function fetchMetrics(ac, { since, until }) {
   return { snapshots, skipped };
 }
 
+/**
+ * Per-post lifetime insights for the Page's own published posts (Pages API post insights:
+ * https://developers.facebook.com/docs/graph-api/reference/insights, "Page Post" metrics).
+ * post_impressions* are deprecated above v25; post_media_view replaced them. Needs read_insights +
+ * pages_read_engagement and a Page token from someone with the ANALYZE task.
+ */
+export const FB_POST_METRICS = [
+  "post_media_view",
+  "post_total_media_view_unique",
+  "post_clicks",
+  "post_reactions_by_type_total",
+];
+// Public counts on the post object (one cheap read): reactions, comments and shares.
+const FB_POST_COUNT_FIELDS =
+  "shares,comments.limit(0).summary(true),reactions.limit(0).summary(true)";
+
+/**
+ * The page post id ({page-id}_{post-id}) for a stored publication id. Single-photo posts made
+ * through /{page}/photos (natively scheduled ones in particular) store the photo id; the photo's
+ * page_story_id is its feed post. When that read fails, fall back to {page-id}_{id}.
+ */
+export async function resolvePagePostId(ac, externalId, graph = graphFor(ac)) {
+  const id = String(externalId);
+  if (id.includes("_")) return id;
+  try {
+    const r = await graph.get(`/${id}`, {
+      token: ac.tokens.accessToken,
+      operation: "photo.page_story_id",
+      query: { fields: "page_story_id" },
+    });
+    if (r?.page_story_id) return String(r.page_story_id);
+  } catch (err) {
+    if (err.kind === "rate_limit" || err.kind === "auth") throw err;
+  }
+  return `${ac.account.externalId}_${id}`;
+}
+
+const sumValues = (v) =>
+  typeof v === "number"
+    ? v
+    : v && typeof v === "object"
+      ? Object.values(v).reduce((n, x) => n + (typeof x === "number" ? x : 0), 0)
+      : null;
+
+/**
+ * Lifetime metrics for each of the given published posts, as post-level snapshots dated today
+ * (UTC) and keyed by the stored id, so they attach to the publication like X and LinkedIn.
+ * Stores post_media_view (views), post_total_media_view_unique, post_clicks, reactions,
+ * comments, shares and post_engagements (reactions + comments + shares).
+ * One failing post is noted in `failed` and never stops the others; a rate limit stops the loop
+ * and the remaining posts are noted as skipped (the next daily sync reads them again).
+ * @param {object} ac account context
+ * @param {{ externalId: string }[]} posts
+ * @param {{ sleep?: (ms: number) => Promise<void>, gapMs?: number, now?: Date }} [opts]
+ */
+export async function fetchPostMetrics(ac, posts, { sleep, gapMs = 200, now = new Date() } = {}) {
+  const graph = graphFor(ac);
+  const token = ac.tokens.accessToken;
+  const date = now.toISOString().slice(0, 10);
+  const snapshots = [];
+  const failed = [];
+  let read = 0;
+  for (let i = 0; i < posts.length; i++) {
+    const externalId = String(posts[i].externalId);
+    if (i > 0 && sleep && gapMs) await sleep(gapMs);
+    try {
+      const postId = await resolvePagePostId(ac, externalId, graph);
+      const values = {};
+      const insights = async (metric) =>
+        (
+          await graph.get(`/${postId}/insights`, {
+            token,
+            operation: "post.insights",
+            query: { metric, period: "lifetime" },
+          })
+        ).data ?? [];
+      let series = [];
+      const notes = [];
+      try {
+        series = await insights(FB_POST_METRICS.join(","));
+      } catch (err) {
+        if (err.kind !== "invalid") throw err;
+        // A rejected metric (deprecation, post type) fails the whole request: retry one by one.
+        for (const m of FB_POST_METRICS) {
+          try {
+            series.push(...(await insights(m)));
+          } catch (e) {
+            if (e.kind !== "invalid") throw e;
+            notes.push(m);
+          }
+        }
+      }
+      for (const s of series) {
+        const v = sumValues(s.values?.[0]?.value);
+        if (v == null) continue;
+        values[s.name === "post_reactions_by_type_total" ? "reactions" : s.name] = v;
+      }
+      try {
+        const c = await graph.get(`/${postId}`, {
+          token,
+          operation: "post.counts",
+          query: { fields: FB_POST_COUNT_FIELDS },
+        });
+        const reactions = c?.reactions?.summary?.total_count;
+        if (typeof reactions === "number") values.reactions = reactions;
+        const comments = c?.comments?.summary?.total_count;
+        if (typeof comments === "number") values.comments = comments;
+        values.shares = typeof c?.shares?.count === "number" ? c.shares.count : 0;
+      } catch (err) {
+        if (err.kind === "rate_limit" || err.kind === "auth") throw err;
+        notes.push("counts");
+      }
+      const parts = ["reactions", "comments", "shares"].filter((k) => values[k] != null);
+      if (parts.length) values.post_engagements = parts.reduce((n, k) => n + values[k], 0);
+      if (!Object.keys(values).length) {
+        failed.push({ externalId, postId, reason: `No insights returned (${notes.join(", ")})` });
+        continue;
+      }
+      for (const [metric, value] of Object.entries(values))
+        snapshots.push({ targetType: "post", externalId, metric, date, value });
+      read++;
+      if (notes.length)
+        failed.push({ externalId, postId, partial: true, reason: `Skipped ${notes.join(", ")}` });
+    } catch (err) {
+      if (err.kind === "rate_limit") {
+        failed.push(
+          ...posts.slice(i).map((p) => ({
+            externalId: String(p.externalId),
+            reason: `Not read: ${err.message}`,
+          })),
+        );
+        break;
+      }
+      failed.push({ externalId, reason: err.message, kind: err.kind ?? null });
+    }
+  }
+  return { snapshots, read, failed };
+}
+
 const toUnix = (d) => Math.floor(new Date(d).getTime() / 1000);
 const dayOf = (t) => new Date(t).toISOString().slice(0, 10);

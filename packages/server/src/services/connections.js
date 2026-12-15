@@ -51,7 +51,7 @@ export function createConnectionsService({
    *   the loopback one. Refused for platforms that only accept loopback (TikTok desktop).
    */
   function startOAuth(id, workspaceId = 1, opts = {}) {
-    let { viaPublic = false } = opts;
+    let { viaPublic = false, accountId = null } = opts;
     const c = connectorFor(id);
     let publicUri = viaPublic ? publicRedirectUriFor(id) : null;
     // publicOnly connectors (TikTok Accounts API) must use the public https redirect,
@@ -62,7 +62,7 @@ export function createConnectionsService({
         throw new HttpError(
           403,
           "public_redirect_required",
-          `${c.name} only accepts a public HTTPS redirect (https, trailing slash, no port). Connect it from your internet-mode address, not from 127.0.0.1.`,
+          `${c.name} only accepts a public HTTPS redirect (https, trailing slash, no port). Connect it from your internet address (https://social.example.com), not from 127.0.0.1.`,
         );
     } else if (viaPublic && !publicUri)
       throw new HttpError(
@@ -72,6 +72,18 @@ export function createConnectionsService({
       );
     if (!c.authorizeUrl)
       throw new HttpError(501, "not_implemented", `${c.name} OAuth is not implemented`);
+    let reconnect = null;
+    if (accountId != null) {
+      reconnect = getAccountRow(accountId);
+      if (reconnect.status === "disconnected")
+        throw badRequest(`Account ${accountId} is disconnected. Connect it again from Setup.`);
+      if (connectorIdOf(reconnect) !== id)
+        throw badRequest(`Account ${accountId} is not a ${c.name} account.`);
+      if (!isMember(reconnect.id, workspaceId))
+        throw badRequest(
+          `Account ${accountId} is not in this workspace. Open the workspace that holds it and reconnect from there.`,
+        );
+    }
     const app = requireApp(id);
     const errors =
       c.validateApp?.({
@@ -86,7 +98,7 @@ export function createConnectionsService({
     const t = now();
     db.prepare("DELETE FROM oauth_states WHERE expires_at < ?").run(iso(t));
     db.prepare(
-      "INSERT INTO oauth_states (state, platform, code_verifier, redirect_uri, created_at, expires_at, workspace_id) VALUES (?, ?, ?, ?, ?, ?, ?)",
+      "INSERT INTO oauth_states (state, platform, code_verifier, redirect_uri, created_at, expires_at, workspace_id, account_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
     ).run(
       state,
       id,
@@ -95,9 +107,15 @@ export function createConnectionsService({
       iso(t),
       iso(t.getTime() + STATE_TTL_MS),
       workspaceId,
+      reconnect?.id ?? null,
     );
     const url = c.authorizeUrl({ app, redirectUri, state, pkce });
-    audit("oauth.start", `connector:${id}`, { redirectUri }, workspaceId);
+    audit(
+      reconnect ? "oauth.reconnect_start" : "oauth.start",
+      reconnect ? `account:${reconnect.id}` : `connector:${id}`,
+      { redirectUri, ...(reconnect ? { accountId: reconnect.id } : {}) },
+      workspaceId,
+    );
     return { authorizeUrl: url, redirectUri, state, expiresInSec: STATE_TTL_MS / 1000 };
   }
 
@@ -152,7 +170,9 @@ export function createConnectionsService({
       http,
       spend: spendFor(id, null),
     });
-    const saved = saveDiscovery(id, result, st.workspace_id);
+    const saved = st.account_id
+      ? finishReconnect(id, st, result)
+      : saveDiscovery(id, result, st.workspace_id);
     if (statePublic && saved.redirectTo.startsWith(baseUrl()))
       saved.redirectTo = publicOrigin() + saved.redirectTo.slice(baseUrl().length);
     return saved;
@@ -293,6 +313,49 @@ export function createConnectionsService({
     return {
       discoveryId: did,
       redirectTo: `${baseUrl()}/#/setup/${id}?discovery=${did}&workspace=${workspaceId}`,
+    };
+  }
+
+  /**
+   * Finish a Reconnect: the OAuth callback is tied to one existing account. Update that row
+   * in place when the provider returned the same external id; otherwise leave it untouched
+   * and send the user back to Setup with an error (do not create a second account).
+   */
+  function finishReconnect(id, st, result) {
+    const target = getAccountRow(st.account_id);
+    if (target.status === "disconnected")
+      throw badRequest(
+        `Account ${target.id} was disconnected during sign-in. Connect it again from Setup.`,
+      );
+    if (connectorIdOf(target) !== id)
+      throw badRequest(`Account ${target.id} is not a ${connectorFor(id).name} account.`);
+    const accounts = result.accounts ?? [];
+    const match = accounts.find((a) => a.externalId === target.external_id);
+    if (!match) {
+      const got = accounts
+        .map((a) => a.handle ?? a.displayName ?? a.externalId)
+        .filter(Boolean)
+        .join(", ");
+      const want = target.handle ?? target.display_name ?? target.external_id;
+      throw badRequest(
+        `That sign-in was for a different ${connectorFor(id).name} account` +
+          (got ? ` (${got})` : "") +
+          ` than @${want}. Nothing was changed. Sign in with the account that owns @${want}, or use Connect to add a new account.`,
+      );
+    }
+    const app = apps.row(connectorFor(id).appPlatform);
+    const updated = upsertAccount(app?.developerAppId ?? null, match, st.workspace_id, id);
+    shareTokens(updated.id, [updated.id]);
+    audit(
+      "account.reconnect",
+      `account:${updated.id}`,
+      { connector: id, externalId: match.externalId },
+      st.workspace_id,
+    );
+    return {
+      discoveryId: null,
+      account: publicAccount(getAccountRow(updated.id)),
+      redirectTo: `${baseUrl()}/#/setup/${id}?reconnected=${updated.id}&workspace=${st.workspace_id}`,
     };
   }
 
@@ -697,6 +760,8 @@ export function createConnectionsService({
       meta: JSON.parse(r.meta || "{}"),
       lastHealthAt: r.last_health_at,
       lastError: r.last_error,
+      needsReconnect: r.status === "needs_reauth",
+      reconnectReason: r.status === "needs_reauth" ? reconnectReason(r, r.last_error ?? "") : null,
       ...(r.platform === "tiktok"
         ? {
             tiktokBusinessApi: hasBusinessTokens(r.id) || Boolean(config?.tiktok?.businessApi),
@@ -796,11 +861,28 @@ export function createConnectionsService({
 
   function markError(accountId, err) {
     const status = err?.kind === "auth" ? "needs_reauth" : "error";
+    let message = String(err?.message ?? err);
+    if (status === "needs_reauth") message = reconnectReason(getAccountRow(accountId), message);
     db.prepare("UPDATE social_accounts SET status = ?, last_error = ? WHERE id = ?").run(
       status,
-      String(err?.message ?? err).slice(0, 500),
+      message.slice(0, 500),
       accountId,
     );
+  }
+
+  /**
+   * last_error text for an account that needs a reconnect: the provider's message plus what to do.
+   * Google expires refresh tokens after 7 days while the OAuth app's publishing status is
+   * "Testing" (invalid_grant "Token has been expired or revoked"), so say so for YouTube.
+   */
+  function reconnectReason(r, message) {
+    const base = message.replace(/\s*Reconnect this account\.?\s*$/, "");
+    if (/needs? (a )?reconnect/i.test(base)) return base;
+    let hint = "Reconnect this account.";
+    if (r.platform === "youtube")
+      hint =
+        "Reconnect this account. If this keeps happening about every 7 days, the Google OAuth app is probably still in Testing, where Google expires refresh tokens after 7 days: publish it (Google Auth Platform > Audience > Publish app), then reconnect once.";
+    return `${base.replace(/\.?$/, ".")} ${hint}`;
   }
 
   /** Everything an adapter needs to act for one account. */

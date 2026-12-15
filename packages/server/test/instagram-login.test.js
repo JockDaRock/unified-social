@@ -163,7 +163,7 @@ describe("Instagram Login: wizard and connection (mocked HTTP)", () => {
 
 describe("Instagram Login: cross-connector duplicates", () => {
   it("blocks an account already connected through Facebook Login (same IG user id)", async () => {
-    svc.apps.putApp("meta", { clientId: "1234567", clientSecret: "test-meta-app-secret" });
+    svc.apps.putApp("meta", { clientId: "1234567", clientSecret: "APPSECRET" });
     const metaId = seedMetaIg(IGID, "alexbrand");
     await saveApp();
     const { did } = await login();
@@ -183,7 +183,7 @@ describe("Instagram Login: cross-connector duplicates", () => {
   });
 
   it("falls back to the username when the ids differ", async () => {
-    svc.apps.putApp("meta", { clientId: "1234567", clientSecret: "test-meta-app-secret" });
+    svc.apps.putApp("meta", { clientId: "1234567", clientSecret: "APPSECRET" });
     seedMetaIg("IGFB1", "AlexBrand");
     await saveApp();
     const { did } = await login({ userId: "999", username: "alexbrand" });
@@ -192,7 +192,7 @@ describe("Instagram Login: cross-connector duplicates", () => {
   });
 
   it("allows it once the Facebook Login account is disconnected, and reconnecting updates", async () => {
-    svc.apps.putApp("meta", { clientId: "1234567", clientSecret: "test-meta-app-secret" });
+    svc.apps.putApp("meta", { clientId: "1234567", clientSecret: "APPSECRET" });
     const metaId = seedMetaIg(IGID, "alexbrand");
     await inject("DELETE", `/v1/accounts/${metaId}`);
     await saveApp();

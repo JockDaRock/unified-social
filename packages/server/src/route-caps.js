@@ -63,6 +63,7 @@ export const ROUTE_CAPS = {
   "PUT /v1/developer-apps/:connector": "developer_apps.manage",
   "DELETE /v1/developer-apps/:connector": "developer_apps.manage",
   "POST /v1/oauth/:connector/start": "accounts.manage",
+  "POST /v1/oauth/:connector/reconnect": "accounts.manage",
   "POST /v1/oauth/:connector/token": "accounts.manage",
   "POST /v1/oauth/:connector/redirect-url": "accounts.manage",
   "GET /v1/oauth/discoveries/:id": "accounts.manage",

@@ -94,9 +94,9 @@ describe("standby mode", () => {
 describe("UNIFIED_SOCIAL_INTERNET_URL", () => {
   it("turns internet mode on in memory with the public origin", () => {
     const cfg = { internet: { enabled: false, port: 4781, trustedProxies: ["127.0.0.1"] } };
-    expect(
-      applyInternetEnv(cfg, { UNIFIED_SOCIAL_INTERNET_URL: "https://social.example.com/" }),
-    ).toBe("https://social.example.com");
+    expect(applyInternetEnv(cfg, { UNIFIED_SOCIAL_INTERNET_URL: "https://social.example.com/" })).toBe(
+      "https://social.example.com",
+    );
     expect(cfg.internet).toEqual({
       enabled: true,
       port: 4781,

@@ -36,7 +36,7 @@ describe("Meta connection end to end (mocked Graph API)", () => {
       method: "PUT",
       url: "/v1/developer-apps/meta",
       headers: owner,
-      payload: { clientId: "1234567", clientSecret: "test-meta-app-secret" },
+      payload: { clientId: "1234567", clientSecret: "APPSECRET" },
     });
     expect(saved.json().redirectUri).toBe("http://localhost:4777/oauth/meta/callback");
     const alt = await app.inject({
@@ -127,7 +127,7 @@ describe("Meta connection end to end (mocked Graph API)", () => {
       method: "PUT",
       url: "/v1/developer-apps/meta",
       headers: owner,
-      payload: { clientId: "1234567", clientSecret: "test-meta-app-secret" },
+      payload: { clientId: "1234567", clientSecret: "APPSECRET" },
     });
     const start = (
       await app.inject({ method: "POST", url: "/v1/oauth/meta/start", headers: owner })

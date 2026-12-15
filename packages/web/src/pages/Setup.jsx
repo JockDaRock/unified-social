@@ -360,6 +360,26 @@ export async function startConnect(id, app) {
   }
 }
 
+/** Start OAuth tied to an existing account so the callback updates that row in place. */
+export async function startReconnect(a, app) {
+  if (app.health?.via === "lan") {
+    app.toast(
+      "Reconnect accounts on the PC: platform sign-ins must return to localhost there.",
+      "bad",
+    );
+    return;
+  }
+  try {
+    const { authorizeUrl } = await api(`/oauth/${a.connector || a.platform}/reconnect`, {
+      method: "POST",
+      body: { accountId: a.id },
+    });
+    window.location.assign(authorizeUrl);
+  } catch (e) {
+    app.toast(e.message, "bad");
+  }
+}
+
 function Discovery({ id, onDone }) {
   const [disc, error] = useApi(`/oauth/discoveries/${id}`);
   if (error) return <Notice kind="bad">{error}</Notice>;
@@ -603,10 +623,28 @@ function AccountRow({ a, onChange, tz }) {
           </span>
         )}
         {a.lastError && (
-          <div className="down" style={{ fontSize: 11.5, fontWeight: 500, marginTop: 3 }}>
+          <div
+            className="down"
+            style={{ fontSize: 11.5, fontWeight: 500, marginTop: 3 }}
+            data-testid={a.status === "needs_reauth" ? "reconnect-reason" : undefined}
+          >
+            {a.status === "needs_reauth" && <strong>Needs reconnect: </strong>}
             {a.lastError}
           </div>
         )}
+        {a.status === "needs_reauth" &&
+          a.platform === "youtube" &&
+          !/Testing/.test(a.lastError ?? "") && (
+            <div
+              className="faint"
+              style={{ fontSize: 11.5, marginTop: 3 }}
+              data-testid="youtube-testing-hint"
+            >
+              If this keeps happening about every 7 days, the Google OAuth app is probably still in
+              Testing, where Google expires refresh tokens after 7 days. Publish it (Google Auth
+              Platform &gt; Audience &gt; Publish app), then reconnect once.
+            </div>
+          )}
       </td>
       <td className="faint" style={{ fontSize: 11.5 }}>
         {a.tokenExpiresAt ? `expires ${fmtDateTime(a.tokenExpiresAt, tz)}` : "no expiry"}
@@ -617,6 +655,17 @@ function AccountRow({ a, onChange, tz }) {
       </td>
       <td>
         <div className="row" style={{ justifyContent: "flex-end", flexWrap: "wrap" }}>
+          {live && a.platform === "youtube" && app.can("accounts.manage") && (
+            <button
+              className={a.status === "needs_reauth" ? "btn sm pri" : "btn sm"}
+              disabled={!!busy}
+              data-testid="reconnect-account"
+              onClick={() => startReconnect(a, app)}
+            >
+              <Icon n="plug" s={13} />
+              {busy === "reconnect" ? "Opening…" : "Reconnect"}
+            </button>
+          )}
           <button
             className="btn sm"
             disabled={!!busy}
@@ -807,6 +856,14 @@ export function SetupPlatform({ id, query }) {
       {query.error && (
         <div style={{ marginBottom: 14 }}>
           <Notice kind="bad">Connection failed: {query.error}</Notice>
+        </div>
+      )}
+      {query.reconnected && (
+        <div style={{ marginBottom: 14 }}>
+          <Notice kind="ok" testid="reconnect-success">
+            Account reconnected. Tokens were updated in place; posts, analytics and history are
+            unchanged.
+          </Notice>
         </div>
       )}
       {query.discovery && (

@@ -258,6 +258,8 @@ describe("TikTok Accounts API inbox, replies and insights", () => {
     expect(rows.find((r) => r.metric === "business_views")?.value).toBe(20);
     expect(rows.find((r) => r.metric === "business_engagements")?.value).toBe(3);
     expect(rows.find((r) => r.metric === "watch_minutes")?.value).toBe(3);
-    expect(rows.find((r) => r.metric === "views")?.value).toBe(10);
+    expect(rows.find((r) => r.metric === "views")?.value).toBe(
+      10,
+    );
   });
 });

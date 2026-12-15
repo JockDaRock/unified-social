@@ -54,7 +54,6 @@ Comments, comment replies and official business insights use the **TikTok Accoun
    `https://social.example.com/oauth/tiktok_business/callback/`
 
    TikTok requires https, a trailing slash, and no port. Do not use the 127.0.0.1 Login Kit address.
-
 3. After approval, open **Setup → TikTok Accounts API**, paste the App ID and Secret, and Connect
    from `https://social.example.com` (not 127.0.0.1). Unified Social attaches the Business token to the
    existing TikTok account with the same @username and does not replace the Login Kit login used

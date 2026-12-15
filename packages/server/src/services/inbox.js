@@ -46,6 +46,8 @@ export function createInboxService({ db, connections, audit, now }) {
 
   async function syncAccount(accountId) {
     const ac = connections.accountContext(accountId);
+    // Don't call the provider (or its token endpoint) for an account that needs a reconnect.
+    if (ac.account.status === "needs_reauth") return { accountId, skipped: "needs_reauth" };
     const adapter = getProvider(ac.account.platform);
     try {
       const { items, syncState, skipped } = await adapter.fetchInbox(ac);
@@ -60,7 +62,10 @@ export function createInboxService({ db, connections, audit, now }) {
       });
       return { accountId, fetched: items.length, added, updated, posts, skipped: skipped ?? [] };
     } catch (err) {
-      if (err.kind === "auth") connections.markError(accountId, err);
+      if (err.kind === "auth") {
+        connections.markError(accountId, err);
+        err.permanent = true; // retrying won't help until the account is reconnected
+      }
       throw err;
     }
   }

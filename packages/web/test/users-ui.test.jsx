@@ -119,13 +119,7 @@ function routes(path, method) {
     return method === "POST"
       ? [
           201,
-          {
-            id: 9,
-            token: "usp_test_token_once",
-            name: "Claude",
-            scopes: ["full"],
-            status: "active",
-          },
+          { id: 9, token: "usp_secret_once", name: "Claude", scopes: ["full"], status: "active" },
         ]
       : [200, []];
   if (path === "/workspaces")
@@ -251,7 +245,7 @@ describe("role-aware UI", () => {
     render(<App />);
     fireEvent.change(await screen.findByTestId("token-name"), { target: { value: "Claude" } });
     fireEvent.click(screen.getByTestId("token-submit"));
-    expect((await screen.findByTestId("token-made")).textContent).toMatch(/usp_test_token_once/);
+    expect((await screen.findByTestId("token-made")).textContent).toMatch(/usp_secret_once/);
     const body = JSON.parse(calls.find((c) => c.path === "/me/tokens" && c.method === "POST").body);
     expect(body).toMatchObject({ name: "Claude", scopes: ["full"], workspaceIds: null });
     fireEvent.click(screen.getByTestId("token-limit"));

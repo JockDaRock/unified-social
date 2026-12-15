@@ -27,12 +27,12 @@ beforeEach(async () => {
   ctx = openContext({ dataDir: fs.mkdtempSync(path.join(os.tmpdir(), "us-posttext-")) });
   app = await startServer({ ctx, port: 0, mcpHttp: handleStreamableHttp });
   port = app.server.address().port;
-  app.svc.apps.putApp("meta", { clientId: "1234567", clientSecret: "test-meta-app-secret" });
+  app.svc.apps.putApp("meta", { clientId: "1234567", clientSecret: "APPSECRET" });
   app.svc.apps.putApp("x", { clientId: "Q2xpZW50SUQxMjM0NTY", extra: { clientType: "public" } });
   ids = {
     x: seed("x", "AcmeDev"),
-    ig: seed("instagram", "acmedev_ig"),
-    fb: seed("facebook", "AcmeDev"),
+    ig: seed("instagram", "devnet_ig"),
+    fb: seed("facebook", "DevNet"),
   };
 });
 afterEach(async () => {

@@ -521,6 +521,19 @@ UNVERIFIED.
   (scheduler key `backfill_metrics:v1:<account>:start`). Each step makes 1–2 ranged requests,
   skips days already stored, upserts only, never writes point-in-time metrics (followers), and
   queues the next step 15–30 s later. Re-run with `POST /v1/sync {"kind":"backfill"}`.
+- **Facebook and Instagram per-post insights** (checked 2026-12-14): each `sync_metrics` run also
+  reads lifetime insights for the account's publications from the last 90 days (at most 60, newest
+  first, 200 ms apart) and stores them as post-level snapshots dated today, keyed to the
+  publication. Facebook: `GET /{page-post-id}/insights?metric=post_media_view,post_total_media_view_unique,post_clicks,post_reactions_by_type_total&period=lifetime`
+  plus `GET /{page-post-id}?fields=shares,comments.summary(true),reactions.summary(true)`;
+  `post_engagements` = reactions + comments + shares. Single-photo posts store the photo id, so it
+  is resolved through the photo's `page_story_id` (fallback `{page-id}_{photo-id}`). Instagram:
+  `GET /{media-id}/insights?metric=views,reach,total_interactions,likes,comments,shares,saved`
+  (retried with `views,total_interactions` when the media type rejects one; media posted before
+  the account went professional has no insights). Campaigns and Analytics count `post_media_view` /
+  `views` as views and `post_engagements` / `total_interactions` as engagements. One failing post
+  is noted in the `sync.metrics` audit and never fails the sync; a rate limit stops the per-post
+  loop until the next sync. `sync_metrics` jobs accept `postDays` for a one-off wider window.
 - **X and TikTok** report lifetime counts per post only. Their views/engagements are lifetime totals
   over the 20 most recent posts: shown per account, excluded from period totals and deltas, and
   charted as the day-over-day change (approximate).

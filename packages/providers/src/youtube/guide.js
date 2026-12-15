@@ -1,5 +1,5 @@
 /**
- * Setup steps for connecting YouTube in Google Cloud.
+ * Setup steps the owner follows in Google Cloud to connect YouTube.
  * Official sources (checked 2026-11-15):
  *  - OAuth 2.0: https://developers.google.com/identity/protocols/oauth2
  *  - Sensitive scope verification: https://developers.google.com/identity/protocols/oauth2/production-readiness/sensitive-scope-verification

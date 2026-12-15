@@ -201,7 +201,8 @@ describe("LAN listener (network mode)", () => {
     expect(ok.statusCode).toBe(200);
     expect(ok.json().via).toBe("lan");
     expect(
-      (await injectLan("GET", "/v1/health", { headers: { host: "my-pc.local:4780" } })).statusCode,
+      (await injectLan("GET", "/v1/health", { headers: { host: "my-pc.local:4780" } }))
+        .statusCode,
     ).toBe(200);
     const evil = await injectLan("GET", "/v1/health", { headers: { host: "evil.example" } });
     expect(evil.json().error).toBe("forbidden_host");

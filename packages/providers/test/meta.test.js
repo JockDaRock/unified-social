@@ -11,7 +11,7 @@ import { on } from "../../../test-support/intercept.js";
 
 const G = "https://graph.facebook.com";
 const V = "/v26.0";
-const app = { clientId: "1234567", clientSecret: "test-meta-app-secret", extra: {} };
+const app = { clientId: "1234567", clientSecret: "APPSECRET", extra: {} };
 const meta = DEFAULT_CONNECTORS.find((c) => c.id === "meta");
 const fb = getProvider("facebook");
 const ig = getProvider("instagram");
@@ -98,7 +98,7 @@ describe("meta oauth", () => {
     });
     expect(code[0].query).toMatchObject({
       client_id: "1234567",
-      client_secret: "test-meta-app-secret",
+      client_secret: "APPSECRET",
       code: "CODE",
       redirect_uri: "http://localhost:4777/oauth/meta/callback",
     });
@@ -106,7 +106,7 @@ describe("meta oauth", () => {
       grant_type: "fb_exchange_token",
       fb_exchange_token: "SHORTUSER",
     });
-    expect(me[0].query.appsecret_proof).toBe(appSecretProof("LONGUSER", "test-meta-app-secret"));
+    expect(me[0].query.appsecret_proof).toBe(appSecretProof("LONGUSER", "APPSECRET"));
     expect(accts[0].query.fields).toContain("instagram_business_account");
     expect(res.accounts.map((a) => [a.platform, a.externalId])).toEqual([
       ["facebook", "PAGE1"],
@@ -117,9 +117,7 @@ describe("meta oauth", () => {
     expect(res.accounts[1]).toMatchObject({ handle: "alexbrand", meta: { pageId: "PAGE1" } });
     expect(res.accounts[2].warnings[0]).toContain("CREATE_CONTENT");
     // Audit records never contain tokens or secrets.
-    expect(JSON.stringify(calls)).not.toMatch(
-      /test-meta-app-secret|SHORTUSER|LONGUSER|PAGETOKEN|CODE&/,
-    );
+    expect(JSON.stringify(calls)).not.toMatch(/APPSECRET|SHORTUSER|LONGUSER|PAGETOKEN|CODE&/);
   });
 
   it("warns when no Pages are returned", async () => {
@@ -149,7 +147,7 @@ describe("meta oauth", () => {
       data: { is_valid: true, expires_at: 0, scopes: ["pages_show_list", "pages_manage_posts"] },
     });
     const h = await meta.health({ app, http, tokens: { accessToken: "PAGETOKEN" } });
-    expect(dbg[0].query.access_token).toBe("1234567|test-meta-app-secret");
+    expect(dbg[0].query.access_token).toBe("1234567|APPSECRET");
     expect(dbg[0].query.input_token).toBe("PAGETOKEN");
     expect(h).toMatchObject({ ok: true, expiresAt: null });
     expect(h.missingScopes).toContain("instagram_content_publish");
@@ -177,7 +175,7 @@ describe("facebook pages", () => {
     const r = on(mock, G, "POST", `${V}/PAGE1/feed`, 200, { id: "PAGE1_111" });
     const out = await fb.publish(fbAc(), { text: "Hello" });
     expect(r[0].body).toEqual({ message: "Hello" });
-    expect(r[0].query.appsecret_proof).toBe(appSecretProof("PAGETOKEN", "test-meta-app-secret"));
+    expect(r[0].query.appsecret_proof).toBe(appSecretProof("PAGETOKEN", "APPSECRET"));
     expect(out).toEqual({
       externalId: "PAGE1_111",
       url: "https://www.facebook.com/PAGE1_111",

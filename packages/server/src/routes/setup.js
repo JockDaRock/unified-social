@@ -186,6 +186,46 @@ export async function setupRoutes(app, { svc }) {
   );
 
   app.post(
+    "/oauth/:connector/reconnect",
+    {
+      schema: {
+        tags: ["setup"],
+        summary:
+          "Reconnect an existing account: start OAuth tied to that row, then update its tokens in place when the same account comes back.",
+        params: connectorParam,
+        body: {
+          type: "object",
+          required: ["accountId"],
+          additionalProperties: false,
+          properties: { accountId: { type: "integer", minimum: 1 } },
+        },
+        response: {
+          200: {
+            type: "object",
+            properties: {
+              authorizeUrl: { type: "string" },
+              redirectUri: { type: "string" },
+              expiresInSec: { type: "integer" },
+            },
+          },
+          400: errorSchema,
+        },
+      },
+    },
+    async (req) => {
+      const viaPublic = req.via === "internet";
+      if (!viaPublic && connectors.get(req.params.connector)?.redirect.scheme === "https")
+        await svc.httpsRedirect.ensure();
+      const { authorizeUrl, redirectUri, expiresInSec } = connections.startOAuth(
+        req.params.connector,
+        req.workspace.id,
+        { viaPublic, accountId: req.body.accountId },
+      );
+      return { authorizeUrl, redirectUri, expiresInSec };
+    },
+  );
+
+  app.post(
     "/oauth/:connector/token",
     {
       schema: {

@@ -8,7 +8,14 @@ import { ago, fmtLim } from "../lib/format.js";
 import { useApp } from "../state/app.jsx";
 import { demoStore, useDemo } from "../state/demo-store.js";
 import { useApi } from "../state/useApi.js";
-import { AiOffNote, EmptyState, Notice, Seg, useAction } from "../ui/common.jsx";
+import {
+  AiOffNote,
+  EmptyState,
+  NeedsReconnectBanner,
+  Notice,
+  Seg,
+  useAction,
+} from "../ui/common.jsx";
 import { agoMinutes, buildRows, childrenByPost, postIdOf } from "../lib/inbox-threads.js";
 
 const TONES = ["Friendly", "Professional", "Playful", "Empathetic"];
@@ -939,6 +946,7 @@ function RealInboxView({ all, selId, reload }) {
   return (
     <div className="fill">
       <Toolbar items={all} f={f} setF={v.setF} total={all.length} />
+      <NeedsReconnectBanner accounts={app.liveAccounts} />
       {ttNeedsAccess && (
         <div className="notice warn" data-testid="tt-needs-access" style={{ margin: "10px 0 0" }}>
           TikTok comments and official insights need the TikTok Accounts API (TikTok API for

@@ -89,6 +89,12 @@ export const BACKFILL = {
   youtube: { days: 400, chunkDays: 400, perJob: 1, gapMs: 15_000 },
 };
 
+/**
+ * Per-post insights read by adapters that need the publications' ids (Facebook, Instagram): the
+ * account's posts published in the last `days`, newest first, at most `max` per sync.
+ */
+export const POST_METRICS = { days: 90, max: 60 };
+
 /** Point-in-time metrics never written from a history backfill (their value is "now"). */
 const POINT_IN_TIME = new Set(["followers", "media_count", "following", "tweet_count"]);
 
@@ -123,7 +129,13 @@ function ownPostItem(ac, p) {
 }
 
 /** Daily metric snapshots per account (and per published post where the platform reports it). */
-export function createAnalyticsService({ db, connections, audit, now }) {
+export function createAnalyticsService({
+  db,
+  connections,
+  audit,
+  now,
+  sleep = (ms) => new Promise((r) => setTimeout(r, ms)),
+}) {
   const upsert = db.prepare(
     `INSERT INTO metric_snapshots (target_type, target_id, metric, date, value, source) VALUES (?, ?, ?, ?, ?, ?)
      ON CONFLICT(target_type, target_id, metric, date) DO UPDATE SET value = excluded.value`,
@@ -137,8 +149,45 @@ export function createAnalyticsService({ db, connections, audit, now }) {
         .get(accountId, metric, date),
     );
 
-  async function syncAccount(accountId) {
+  /**
+   * Lifetime insights for the account's recently published posts, for adapters that read them per
+   * publication (Meta). Never throws: a failure is returned as a note so the account-level
+   * metrics of the same sync are still stored.
+   */
+  async function readPostMetrics(ac, adapter, accountId, { postDays } = {}) {
+    if (!adapter.fetchPostMetrics) return null;
+    const t = now();
+    const days = Number(postDays) > 0 ? Number(postDays) : POST_METRICS.days;
+    const pubs = db
+      .prepare(
+        `SELECT p.id, p.external_post_id AS externalId FROM publications p JOIN post_variants v ON v.id = p.variant_id
+          WHERE v.account_id = ? AND p.external_post_id IS NOT NULL AND p.published_at IS NOT NULL
+            AND p.published_at >= ? AND p.published_at <= ?
+          ORDER BY p.published_at DESC LIMIT ?`,
+      )
+      .all(
+        accountId,
+        new Date(t.getTime() - days * DAY_MS).toISOString(),
+        t.toISOString(),
+        POST_METRICS.max,
+      );
+    if (!pubs.length) return { pubs, snapshots: [], read: 0, failed: [] };
+    try {
+      const r = await adapter.fetchPostMetrics(
+        ac,
+        pubs.map((p) => ({ externalId: p.externalId })),
+        { sleep, now: t },
+      );
+      return { pubs, snapshots: r.snapshots ?? [], read: r.read ?? 0, failed: r.failed ?? [] };
+    } catch (err) {
+      return { pubs, snapshots: [], read: 0, failed: [], error: err.message };
+    }
+  }
+
+  async function syncAccount(accountId, { postDays } = {}) {
     const ac = connections.accountContext(accountId);
+    // Don't call the provider (or its token endpoint) for an account that needs a reconnect.
+    if (ac.account.status === "needs_reauth") return { accountId, skipped: "needs_reauth" };
     const adapter = getProvider(ac.account.platform);
     const t = now();
     const until = utcMidnight(t);
@@ -152,7 +201,9 @@ export function createAnalyticsService({ db, connections, audit, now }) {
     }
     try {
       const { snapshots, posts, skipped } = await adapter.fetchMetrics(ac, opts);
+      const perPost = await readPostMetrics(ac, adapter, accountId, { postDays });
       let stored = 0;
+      let postStored = 0;
       const totals = {};
       const tx = db.transaction(() => {
         for (const s of snapshots) {
@@ -173,6 +224,18 @@ export function createAnalyticsService({ db, connections, audit, now }) {
         // Account-level roll-up of recent posts' public metrics (X).
         for (const [m, v] of Object.entries(totals))
           upsert.run("account", accountId, `recent_posts.${m}`, today, v, ac.account.platform);
+        // Per-publication insights (Meta): keyed to the publications they were read for, no
+        // roll-up (the account-level daily insights already cover the account).
+        if (perPost?.snapshots.length) {
+          const ids = new Map();
+          for (const p of perPost.pubs)
+            ids.set(String(p.externalId), [...(ids.get(String(p.externalId)) ?? []), p.id]);
+          for (const s of perPost.snapshots)
+            for (const id of ids.get(String(s.externalId)) ?? []) {
+              upsert.run("post", id, s.metric, s.date, s.value, ac.account.platform);
+              postStored++;
+            }
+        }
       });
       tx();
       // Adapters that read the account's own posts to compute metrics (X) hand them back, so
@@ -197,11 +260,41 @@ export function createAnalyticsService({ db, connections, audit, now }) {
             ? { xReads: { posts: opts.posts, followers: opts.followers } }
             : {}),
           ...(skipped?.length ? { skipped } : {}),
+          ...(perPost
+            ? {
+                postMetrics: {
+                  publications: perPost.pubs.length,
+                  read: perPost.read,
+                  stored: postStored,
+                  ...(perPost.failed.length ? { failed: perPost.failed.slice(0, 20) } : {}),
+                  ...(perPost.error ? { error: perPost.error } : {}),
+                },
+              }
+            : {}),
         },
       });
-      return { accountId, snapshots: snapshots.length, stored, skipped: skipped ?? [] };
+      return {
+        accountId,
+        snapshots: snapshots.length,
+        stored,
+        skipped: skipped ?? [],
+        ...(perPost
+          ? {
+              postMetrics: {
+                publications: perPost.pubs.length,
+                read: perPost.read,
+                stored: postStored,
+                failed: perPost.failed,
+                ...(perPost.error ? { error: perPost.error } : {}),
+              },
+            }
+          : {}),
+      };
     } catch (err) {
-      if (err.kind === "auth") connections.markError(accountId, err);
+      if (err.kind === "auth") {
+        connections.markError(accountId, err);
+        err.permanent = true; // retrying won't help until the account is reconnected
+      }
       throw err;
     }
   }
@@ -214,6 +307,8 @@ export function createAnalyticsService({ db, connections, audit, now }) {
    */
   async function backfillStep(accountId, { cursor, run = "manual" } = {}) {
     const ac = connections.accountContext(accountId);
+    // Don't call the provider (or its token endpoint) for an account that needs a reconnect.
+    if (ac.account.status === "needs_reauth") return { accountId, skipped: "needs_reauth" };
     const platform = ac.account.platform;
     const plan = BACKFILL[platform];
     if (!plan) return { accountId, done: true, reason: `No history API for ${platform}` };
@@ -281,7 +376,13 @@ export function createAnalyticsService({ db, connections, audit, now }) {
         } catch (err) {
           // Out-of-retention or refused ranges: note and keep walking. Rate limits, outages and
           // auth errors stop this step; the job runner retries it with backoff.
-          if (!["invalid", "permission", "not_found"].includes(err.kind)) throw err;
+          if (!["invalid", "permission", "not_found"].includes(err.kind)) {
+            if (err.kind === "auth") {
+              connections.markError(accountId, err);
+              err.permanent = true; // retrying won't help until the account is reconnected
+            }
+            throw err;
+          }
           notes.push({ range: [isoDay(start), isoDay(end)], error: err.message });
         }
       }
