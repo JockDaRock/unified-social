@@ -280,3 +280,54 @@ describe("facebook video posts", () => {
     expect(got.lastError.length).toBeLessThanOrEqual(1000);
   });
 });
+
+// Drafts saved before Facebook video posting kept the old validation result in
+// post_variants.validation. The editor's Approve only saves when something changed, so approving
+// such a draft unchanged used to fail with "Fix validation errors first: facebook: ...".
+describe("facebook video drafts saved before video posting", () => {
+  const OLD = "Facebook video posts are not supported in this version (Video API).";
+  const storeOldValidation = (postId, errors = [OLD]) =>
+    ctx.db
+      .prepare("UPDATE post_variants SET validation = ? WHERE post_id = ?")
+      .run(JSON.stringify(errors), postId);
+
+  it("re-checks the saved validation on read, so the stale 'not supported' error is gone", async () => {
+    const v = await uploadVideo(100);
+    const p = await draft([{ type: "video", mediaId: v.mediaId }]);
+    storeOldValidation(p.id);
+    const got = (await inject("GET", `/v1/posts/${p.id}`)).json();
+    expect(got.variants[0].validation).toEqual([]);
+    const list = (await inject("GET", "/v1/posts")).json();
+    const rows = Array.isArray(list) ? list : (list.posts ?? list.items ?? []);
+    const mine = rows.find((x) => x.id === p.id);
+    if (mine) expect(mine.variants[0].validation).toEqual([]);
+  });
+
+  it("approves and publishes such a draft without saving it again", async () => {
+    const url = "https://cdn.example/clip.mp4";
+    const p = await draft([{ type: "video", url }]);
+    storeOldValidation(p.id);
+    on(mock, G, "POST", `${V}/PAGE1/videos`, 200, { id: "VID1" });
+    mockVideoReads("VID1");
+    const r = await inject("POST", `/v1/posts/${p.id}/approve`, { publish: "now" });
+    expect(r.statusCode).toBe(200);
+    const got = (await inject("GET", `/v1/posts/${p.id}`)).json();
+    expect(got.status).toBe("published");
+  });
+
+  it("still reports real Facebook validation errors on read and blocks approval", async () => {
+    const v = await uploadVideo(100);
+    const p = await draft([
+      { type: "video", mediaId: v.mediaId },
+      { type: "image", url: "https://cdn.example/a.jpg" },
+    ]);
+    storeOldValidation(p.id, []); // saved result says fine; the live check must still object
+    const got = (await inject("GET", `/v1/posts/${p.id}`)).json();
+    expect(got.variants[0].validation.join(" ")).toContain("can't also carry photos");
+    const r = await inject("POST", `/v1/posts/${p.id}/approve`, { publish: "now" });
+    expect(r.statusCode).toBe(400);
+    expect(r.json().error?.message ?? r.json().message ?? "").toContain(
+      "Fix validation errors first",
+    );
+  });
+});

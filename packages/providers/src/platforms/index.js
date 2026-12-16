@@ -36,6 +36,9 @@ export const facebook = {
   implemented: true,
   connector: "meta",
   validate: fb.validate,
+  // Validation saved with a draft can be older than the current rules (drafts saved before
+  // Facebook video posting still say videos are not supported), so re-run it on every read.
+  revalidateOnRead: true,
   // A stored video is handed to Facebook as a short-lived public link (file_url) when this
   // installation is publicly hosted; otherwise the file is uploaded in chunks (server public-media.js).
   publicVideoLinks: true,
