@@ -44,7 +44,7 @@ export function scopeSet(scopes) {
 export const hasPublishScope = (scopes) => scopeSet(scopes).has(TT_PUBLISH_SCOPE);
 
 export const TT_NO_SCOPE_MESSAGE =
-  "Direct Post is turned on for this TikTok account, but its sign-in doesn't include the video.publish permission, so posts go to the TikTok inbox as drafts instead. Turn on Direct Post for the TikTok app in Setup → TikTok (and in the TikTok developer portal), then reconnect the account.";
+  "TikTok sign-in is missing video.publish — click Reconnect on this account in Setup (in the workspace that holds it). Nothing is sent to the TikTok inbox meanwhile. If TikTok doesn't offer video.publish, make sure Direct Post and the video.publish scope are on for the app in the TikTok developer portal, and that Direct Post isn't set to off in Setup → TikTok.";
 
 /**
  * Which posting mode an account uses. meta.tiktokPostMode is "inbox" (default) or "direct";
@@ -54,10 +54,13 @@ export const TT_NO_SCOPE_MESSAGE =
  */
 export function resolvePostMode(account) {
   const requested = account?.meta?.tiktokPostMode === "direct" ? "direct" : "inbox";
-  if (requested === "inbox") return { mode: "inbox", requested, fallback: false, message: null };
+  if (requested === "inbox")
+    return { mode: "inbox", requested, fallback: false, blocked: false, message: null };
   if (hasPublishScope(account?.scopes))
-    return { mode: "direct", requested, fallback: false, message: null };
-  return { mode: "inbox", requested, fallback: true, message: TT_NO_SCOPE_MESSAGE };
+    return { mode: "direct", requested, fallback: false, blocked: false, message: null };
+  // Direct Post was chosen but the sign-in lacks video.publish: stay in direct mode, blocked.
+  // Never fall back to the inbox silently.
+  return { mode: "direct", requested, fallback: true, blocked: true, message: TT_NO_SCOPE_MESSAGE };
 }
 
 /** Plain-English messages for TikTok's Direct Post error codes and fail reasons. */

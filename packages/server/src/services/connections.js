@@ -109,7 +109,7 @@ export function createConnectionsService({
       workspaceId,
       reconnect?.id ?? null,
     );
-    const url = c.authorizeUrl({ app, redirectUri, state, pkce });
+    const url = c.authorizeUrl({ app, redirectUri, state, pkce, account: reconnect });
     audit(
       reconnect ? "oauth.reconnect_start" : "oauth.start",
       reconnect ? `account:${reconnect.id}` : `connector:${id}`,

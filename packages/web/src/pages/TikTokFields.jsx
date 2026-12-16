@@ -86,6 +86,16 @@ function Check({ label, checked, onChange, disabled, title, testid }) {
 export function TikTokFields({ tt, setTt, account, creatorState, media, ro, demo }) {
   const mode = postModeOf(account);
   const set = (patch) => setTt({ ...tt, ...patch });
+  if (!demo && mode.blocked)
+    return (
+      <div className="yt-fields" data-testid="tiktok-fields">
+        <div className="flbl">TikTok · Direct Post</div>
+        <div className="notice bad" style={{ margin: "6px 0 0" }} data-testid="tt-fallback">
+          <Icon n="alert" />
+          <div>{mode.message}</div>
+        </div>
+      </div>
+    );
   if (demo || mode.mode !== "direct")
     return (
       <div className="yt-fields" data-testid="tiktok-fields">

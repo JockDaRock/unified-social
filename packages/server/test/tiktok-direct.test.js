@@ -101,7 +101,7 @@ describe("TikTok posting mode setting", () => {
     expect(meta).toEqual({ openId: "openid1", tiktokPostMode: "direct" });
   });
 
-  it("shows the inbox fallback when the sign-in lacks video.publish", async () => {
+  it("blocks Direct Post with a Reconnect message when the sign-in lacks video.publish", async () => {
     ctx.db
       .prepare("UPDATE social_accounts SET scopes = ? WHERE id = ?")
       .run("video.upload", accountId);
@@ -109,7 +109,7 @@ describe("TikTok posting mode setting", () => {
       tiktokPostMode: "direct",
     });
     const m = (await account()).tiktokPostMode;
-    expect(m).toMatchObject({ mode: "inbox", requested: "direct", fallback: true });
+    expect(m).toMatchObject({ mode: "direct", requested: "direct", fallback: true, blocked: true });
     expect(m.message).toMatch(/video\.publish/);
   });
 
@@ -121,6 +121,59 @@ describe("TikTok posting mode setting", () => {
     });
     const start = (await inject(owner, "POST", "/v1/oauth/tiktok/start")).json();
     expect(new URL(start.authorizeUrl).searchParams.get("scope")).toContain("video.publish");
+  });
+});
+
+describe("Direct Post without video.publish never goes to the inbox", () => {
+  it("asks for video.publish by default and when reconnecting a Direct Post account, not when off", async () => {
+    const scope = async (method, url) =>
+      new URL((await inject(owner, method, url)).json().authorizeUrl).searchParams.get("scope");
+    expect(await scope("POST", "/v1/oauth/tiktok/start")).toContain("video.publish");
+    svc.apps.putApp("tiktok", {
+      clientId: "aw12345678",
+      clientSecret: "TTSECRET",
+      extra: { directPost: "off" },
+    });
+    expect(await scope("POST", "/v1/oauth/tiktok/start")).not.toContain("video.publish");
+    await inject(owner, "PATCH", `/v1/accounts/` + accountId + "/settings", {
+      tiktokPostMode: "direct",
+    });
+    const rc = await inject(owner, "POST", "/v1/oauth/tiktok/reconnect", { accountId });
+    expect(rc.statusCode).toBe(200);
+    expect(new URL(rc.json().authorizeUrl).searchParams.get("scope")).toContain("video.publish");
+  });
+
+  it("blocks approval and publishing, and calls no inbox endpoint", async () => {
+    ctx.db
+      .prepare("UPDATE social_accounts SET scopes = ? WHERE id = ?")
+      .run("video.upload", accountId);
+    await inject(owner, "PATCH", `/v1/accounts/` + accountId + "/settings", {
+      tiktokPostMode: "direct",
+    });
+    const mediaId = await uploadVideo();
+    const draft = await inject(agent, "POST", "/v1/posts", {
+      content: "Direct please",
+      variants: [
+        {
+          accountId,
+          media: [{ type: "video", mediaId }],
+          options: { tiktok: { privacyLevel: "SELF_ONLY" } },
+        },
+      ],
+    });
+    expect(draft.statusCode).toBe(201);
+    const post = draft.json();
+    expect(post.variants[0].tiktokPostMode).toMatchObject({ mode: "direct", blocked: true });
+    expect(post.variants[0].validation.join(" ")).toMatch(
+      /missing video\.publish — click Reconnect/,
+    );
+    const res = await inject(owner, "POST", `/v1/posts/` + post.id + "/approve", {
+      publish: "now",
+    });
+    expect(res.statusCode).toBe(400);
+    const got = (await inject(owner, "GET", `/v1/posts/` + post.id)).json().variants[0];
+    expect(got.status).not.toBe("inbox");
+    expect(got.publication).toBeFalsy();
   });
 });
 

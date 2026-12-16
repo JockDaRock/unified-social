@@ -42,8 +42,9 @@ export function validate(variant, ctx = {}) {
   const errors = [];
   const videos = (variant.media ?? []).filter((m) => m.type === "video" && !m.missing);
   if (videos.length !== 1) errors.push("TikTok posts need exactly one video.");
-  const direct = resolvePostMode(ctx.account).mode === "direct";
-  if (direct) return [...errors, ...validateDirect(variant)];
+  const pm = resolvePostMode(ctx.account);
+  if (pm.blocked) return [...errors, pm.message];
+  if (pm.mode === "direct") return [...errors, ...validateDirect(variant)];
   const text = String(variant.text ?? "");
   if (text.length > CAPTION_MAX)
     errors.push(`TikTok captions can be at most ${CAPTION_MAX} characters.`);
@@ -73,6 +74,8 @@ export async function publish(ac, variant, opts = {}) {
     throw new ProviderError(errors.join(" "), { provider: PROVIDER, kind: "invalid" });
   const video = (variant.media ?? []).find((m) => m.type === "video");
   const tt = createTikTokClient(ac);
+  if (mode.blocked)
+    throw new ProviderError(mode.message, { provider: PROVIDER, kind: "permission" });
   if (mode.mode === "direct") {
     const out = await directPostVideo(tt, variant, video, { sleep: opts.sleep });
     return { ...out, mode: "direct" };

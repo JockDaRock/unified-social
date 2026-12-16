@@ -19,12 +19,23 @@ export const TT_SCOPES = [
 /** Added to the OAuth request when Direct Post is turned on for the TikTok app (Setup → TikTok). */
 export const TT_DIRECT_SCOPE = "video.publish";
 
-/** The scopes to request for an app: its custom list, or the defaults, plus video.publish when Direct Post is on. */
-export function scopesForApp(app) {
+/** The scopes to request for an app: its custom list, or the defaults, plus video.publish unless Direct Post is off. */
+export function scopesForApp(app, account = null) {
   const base = String(app?.extra?.scopes || TT_SCOPES.join(","))
     .split(/[\s,]+/)
     .filter(Boolean);
-  if (app?.extra?.directPost === "on" && !base.includes(TT_DIRECT_SCOPE))
+  // Ask for video.publish unless Direct Post is explicitly "off"; reconnecting an account that is
+  // set to Direct Post always asks for it.
+  let meta = account?.meta ?? {};
+  if (typeof meta === "string") {
+    try {
+      meta = JSON.parse(meta || "{}");
+    } catch {
+      meta = {};
+    }
+  }
+  const accountDirect = meta?.tiktokPostMode === "direct";
+  if ((app?.extra?.directPost !== "off" || accountDirect) && !base.includes(TT_DIRECT_SCOPE))
     base.push(TT_DIRECT_SCOPE);
   return base;
 }
