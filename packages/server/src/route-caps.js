@@ -71,6 +71,8 @@ export const ROUTE_CAPS = {
   "GET /v1/accounts": "workspace.read",
   "POST /v1/accounts/:id/health": "accounts.manage",
   "POST /v1/accounts/:id/refresh": "accounts.manage",
+  "PATCH /v1/accounts/:id/settings": "accounts.manage",
+  "GET /v1/accounts/:id/tiktok/creator-info": "posts.create",
   "DELETE /v1/accounts/:id": "accounts.manage",
   "GET /v1/accounts/:id/transfer-preview": "accounts.transfer",
   "POST /v1/accounts/:id/move": "accounts.transfer",

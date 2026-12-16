@@ -11,6 +11,7 @@ export { youtubeConnector } from "./youtube/connector.js";
 export { tiktokConnector } from "./tiktok/connector.js";
 export { tiktokBusinessConnector } from "./tiktok-business/connector.js";
 export * as tiktok from "./tiktok/adapter.js";
+export * as tiktokDirect from "./tiktok/direct.js";
 export * as youtube from "./youtube/adapter.js";
 export * as linkedin from "./linkedin/adapter.js";
 export * as xDiscover from "./x/discover.js";

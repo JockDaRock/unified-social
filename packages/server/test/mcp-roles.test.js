@@ -38,7 +38,7 @@ describe("HTTP MCP with personal tokens: same capability checks as the dashboard
     const v = await makeUser(app.svc, "vera", { 1: "viewer" });
     const c = await connect(v.token);
     const { tools } = await c.listTools();
-    expect(tools.length).toBe(38); // same tool set as agent keys
+    expect(tools.length).toBe(39); // same tool set as agent keys
     const list = await c.callTool({ name: "list_posts", arguments: {} });
     expect(list.isError).toBeFalsy();
     const p = await c.callTool({ name: "propose_post", arguments: { content: "hi" } });

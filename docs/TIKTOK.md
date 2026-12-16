@@ -1,4 +1,4 @@
-# TikTok setup (Desktop Login Kit + inbox drafts)
+# TikTok setup (Desktop Login Kit + inbox drafts or Direct Post)
 
 Checked against official TikTok docs on **2026-11-15**. Unified Social uses _your_ TikTok
 developer app. Tokens stay in the local vault on this computer.
@@ -27,17 +27,72 @@ Desktop Login Kit requires `http://127.0.0.1` with an explicit port and PKCE. Do
        until you reconnect once.
      - `video.list` — list public videos and public metrics for Analytics.
      - `video.upload` — upload a video to the user's TikTok inbox as a draft.
-3. Add the **Content Posting API** product. This build uses the unaudited **upload-to-inbox**
-   path (`/v2/post/publish/inbox/video/init/` with `FILE_UPLOAD` and chunked PUT). Direct Post
-   (publish on TikTok without the inbox) needs a separate audit and is often refused for utility
-   tools; it is not used here.
+3. Add the **Content Posting API** product. By default this build uses the **upload-to-inbox**
+   path (`/v2/post/publish/inbox/video/init/` with `FILE_UPLOAD` and chunked PUT), which needs no
+   audit. Direct Post is optional; see below.
 4. Copy the **Client Key** and **Client Secret** into Setup → TikTok, then Connect.
 
 ## What “Publish” means
 
-Publishing a TikTok post in Unified Social **sends a draft to the TikTok inbox**. You finish the
-caption, cover and visibility in the TikTok app. The Publishing board shows these posts in the
-Published column with the note **“Sent to TikTok inbox — finish in the TikTok app.”**
+Each TikTok account has a **posting mode** (Setup → Accounts → the TikTok row → Posting):
+
+- **Inbox drafts** (default): publishing **sends a draft to the TikTok inbox**. You finish the
+  caption, cover and visibility in the TikTok app. The Publishing board shows these posts in the
+  Published column with the neutral note **“Waiting in TikTok inbox”**, and the post editor shows
+  the same note.
+- **Direct Post**: publishing posts the video straight to the profile with the settings chosen in
+  the editor. It needs the `video.publish` scope on the account's sign-in. Without it, the account
+  shows why and publishing falls back to inbox drafts.
+
+## Direct Post (optional)
+
+Sources (checked 2026-12-15): [Get started](https://developers.tiktok.com/doc/content-posting-api-get-started),
+[Query Creator Info](https://developers.tiktok.com/doc/content-posting-api-reference-query-creator-info),
+[Post a Video Directly](https://developers.tiktok.com/doc/content-posting-api-reference-direct-post),
+[Get Post Status](https://developers.tiktok.com/doc/content-posting-api-reference-get-video-status),
+[Content Sharing Guidelines](https://developers.tiktok.com/doc/content-sharing-guidelines).
+
+1. In the developer portal, open the Content Posting API settings, turn on **Direct Post**, and add
+   the `video.publish` scope. An app that is already live needs a new revision submitted for review.
+2. In Setup → TikTok set **Direct Post** to `on`. Unified Social then asks for `video.publish`
+   when you connect.
+3. Reconnect the TikTok account, then set its Posting mode to **Direct Post**.
+
+Until TikTok audits the app (Content Posting API audit), every direct post is visible to the creator
+only (`SELF_ONLY`), at most 5 users can post in 24 hours, and the TikTok account must be **private**
+when posting. Otherwise TikTok answers `unaudited_client_can_only_post_to_private_accounts`, which
+Unified Social shows as a plain message.
+
+How a direct post runs: Query Creator Info (every time the editor opens and again just before
+posting), then `/v2/post/publish/video/init/` with `post_info` and `FILE_UPLOAD`, then the chunked
+upload, then polling `/v2/post/publish/status/fetch/` until `PUBLISH_COMPLETE` or `FAILED`.
+Unified Social stores the `publish_id` (audit log) and the public post id when TikTok returns one
+(only after the post is public and has passed moderation; otherwise the `publish_id` is kept).
+
+The editor follows the Content Sharing Guidelines:
+
+- the creator's nickname and avatar;
+- a privacy dropdown built from the creator's `privacy_level_options`, with **no default**;
+- Comment, Duet and Stitch unchecked by default, greyed out when the creator has turned them off;
+- commercial content disclosure (off by default): “Your brand” labels the video “Promotional
+  content”, “Branded content” labels it “Paid partnership”; at least one must be chosen, and
+  branded content can't be “Only me” (Branded content is disabled while privacy is “Only me”, and
+  “Only me” is disabled while Branded content is checked);
+- a duration check against `max_video_post_duration_sec`;
+- the preview, the note that the post may take a few minutes to process, and the declaration
+  “By posting, you agree to TikTok's Music Usage Confirmation” (or “Branded Content Policy and
+  Music Usage Confirmation” for branded content) next to Approve;
+- Approve stays blocked while a choice is missing or Query Creator Info says the creator can't post.
+
+A person still approves every post. Agents use the same fields through the API and MCP:
+`options.tiktok = { privacyLevel, allowComment, allowDuet, allowStitch, commercialContent,
+yourBrand, brandedContent, isAigc }` on a variant, `GET /v1/accounts/{id}/tiktok/creator-info`
+(MCP `get_tiktok_creator_info`), and `PATCH /v1/accounts/{id}/settings` `{ "tiktokPostMode":
+"inbox" | "direct" }` (owner only).
+
+Audit notes: the guidelines say a tool to upload content only to accounts you or your team manage
+is not an acceptable use, and they prefer `PULL_FROM_URL` when the file is already on a server
+(this build uses `FILE_UPLOAD`).
 
 ## TikTok Accounts API (comments and official insights)
 
@@ -54,6 +109,7 @@ Comments, comment replies and official business insights use the **TikTok Accoun
    `https://social.example.com/oauth/tiktok_business/callback/`
 
    TikTok requires https, a trailing slash, and no port. Do not use the 127.0.0.1 Login Kit address.
+
 3. After approval, open **Setup → TikTok Accounts API**, paste the App ID and Secret, and Connect
    from `https://social.example.com` (not 127.0.0.1). Unified Social attaches the Business token to the
    existing TikTok account with the same @username and does not replace the Login Kit login used
@@ -69,6 +125,7 @@ Official references:
 
 - Desktop Login Kit: https://developers.tiktok.com/doc/login-kit-desktop
 - Content Posting API: https://developers.tiktok.com/doc/content-posting-api-get-started
+- Content Sharing Guidelines: https://developers.tiktok.com/doc/content-sharing-guidelines
 - Display API: https://developers.tiktok.com/doc/tiktok-api-v2-introduction
 - Accounts API get started: https://business-api.tiktok.com/portal/docs/get-started/v1.3
 - Accounts API authorization: https://business-api.tiktok.com/portal/docs/accounts-api-authorization/v1.3

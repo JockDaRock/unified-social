@@ -43,6 +43,47 @@ export async function accountRoutes(app, { svc }) {
     async (req) => connections.checkHealth(req.params.id),
   );
 
+  app.patch(
+    "/accounts/:id/settings",
+    {
+      schema: {
+        tags: ["accounts"],
+        summary: "Change an account's settings (TikTok posting mode)",
+        description:
+          "`tiktokPostMode`: `inbox` (default; publishing uploads a draft to the creator's TikTok inbox) or " +
+          "`direct` (Direct Post to the profile). Direct needs the video.publish scope on the account's sign-in; " +
+          "without it publishing falls back to the inbox and the account's `tiktokPostMode.message` says why.",
+        params: idParam,
+        body: {
+          type: "object",
+          additionalProperties: false,
+          properties: { tiktokPostMode: { type: "string", enum: ["inbox", "direct"] } },
+        },
+        response: { 200: accountSchema },
+      },
+    },
+    async (req) =>
+      connections.updateAccountSettings(req.params.id, req.workspace.id, req.body ?? {}),
+  );
+
+  app.get(
+    "/accounts/:id/tiktok/creator-info",
+    {
+      config: AGENT,
+      schema: {
+        tags: ["accounts"],
+        summary: "TikTok Direct Post creator info (calls TikTok)",
+        description:
+          "TikTok Query Creator Info for a Direct Post account: `nickname`, `username`, `avatarUrl` (expires after " +
+          "about 2 hours), `privacyLevelOptions` (the only valid `options.tiktok.privacyLevel` values; there is no " +
+          "default), `commentDisabled`/`duetDisabled`/`stitchDisabled` (settings the creator has turned off stay off) " +
+          "and `maxVideoPostDurationSec`. Needs the video.publish scope. TikTok allows 20 calls per minute per account.",
+        params: idParam,
+      },
+    },
+    async (req) => connections.tiktokCreatorInfo(req.params.id, req.workspace.id),
+  );
+
   app.post(
     "/accounts/:id/refresh",
     {

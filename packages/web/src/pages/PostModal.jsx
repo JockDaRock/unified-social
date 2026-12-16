@@ -5,6 +5,15 @@ import { Avatar, Icon, PIcon, Thumb } from "../lib/icons.jsx";
 import { IMPLEMENTED, P, PK, charCount, limitOf } from "../lib/platforms.js";
 import { DEFAULT_YT, ytOptionsFromVariant, ytOptionsPayload, willBeShort } from "../lib/youtube.js";
 import { YoutubeFields } from "./YoutubeFields.jsx";
+import { TikTokDeclaration, TikTokFields, useTikTokCreator } from "./TikTokFields.jsx";
+import {
+  TT_INBOX_DETAIL,
+  TT_INBOX_LABEL,
+  isDirect,
+  ttIssues,
+  ttOptionsFromVariant,
+  ttOptionsPayload,
+} from "../lib/tiktok.js";
 import { ago, fmtDay, fmtLim, fmtTime, zonedParts, zonedToIso } from "../lib/format.js";
 import { colInfo } from "../lib/board.js";
 import { useApp } from "../state/app.jsx";
@@ -147,6 +156,7 @@ export function PostModal({ demo, card, post, onClose }) {
       yt: ytOptionsFromVariant((post?.variants ?? []).find((v) => v.platform === "youtube")) || {
         ...DEFAULT_YT,
       },
+      tt: ttOptionsFromVariant((post?.variants ?? []).find((v) => v.platform === "tiktok")),
     };
   };
   const [m, setM] = useState(initial);
@@ -166,6 +176,22 @@ export function PostModal({ demo, card, post, onClose }) {
   const [camps, setCamps] = useState(() => (post?.campaigns ?? []).map((c) => c.id));
   const set = (patch) => setM((x) => ({ ...x, ...patch }));
   const dirty = JSON.stringify(m) !== orig;
+  /** TikTok Direct Post: the first targeted TikTok account and its creator info. */
+  const ttAccount = demo
+    ? null
+    : (m.accountIds.map((id) => byId(id)).find((a) => a?.platform === "tiktok") ?? null);
+  const ttDirect = Boolean(ttAccount) && isDirect(ttAccount) && m.platforms.includes("tiktok");
+  const ttCreator = useTikTokCreator(ttAccount?.id, ttDirect && editable);
+  const ttProblems = ttDirect
+    ? [
+        ...(ttCreator.loading ? ["TikTok: still loading the account's posting settings."] : []),
+        ...ttIssues(m.tt, {
+          creator: ttCreator.creator,
+          creatorError: ttCreator.error,
+          media: m.media,
+        }),
+      ]
+    : [];
   const t = m.platforms.includes(tab) ? tab : m.platforms[0];
   /** Two or more platforms: "Text for all platforms" plus optional "<Platform> only" versions. */
   const several = m.platforms.length > 1;
@@ -209,6 +235,8 @@ export function PostModal({ demo, card, post, onClose }) {
           media: m.media.map(cleanMedia),
         };
         if (platform === "youtube") row.options = ytOptionsPayload(m.yt);
+        if (platform === "tiktok" && isDirect(byId(id)))
+          row.options = { tiktok: ttOptionsPayload(m.tt) };
         return row;
       }),
     scheduledAt: at,
@@ -290,13 +318,15 @@ export function PostModal({ demo, card, post, onClose }) {
           .map(byId)
           .filter(Boolean)
           .map((a) => `${P[a.platform].name} ${a.handle ? `@${a.handle}` : a.displayName}`);
-  const plan = approvePlan({
+  const plan0 = approvePlan({
     mode: m.pmode,
     at,
     platforms: m.platforms.map((p) => P[p].name),
     targets: targetNames(),
     tz,
   });
+  // TikTok Direct Post can't be approved until its required choices are made.
+  const plan = ttProblems.length ? { ...plan0, error: ttProblems[0] } : plan0;
   /** Approve applies the publish option: publish now, or schedule for the picked time. */
   const onApprove = async () => {
     if (plan.error) return app.toast(plan.error, "bad");
@@ -910,6 +940,17 @@ export function PostModal({ demo, card, post, onClose }) {
           {m.platforms.includes("youtube") && (
             <YoutubeFields yt={m.yt} setYt={(yt) => set({ yt })} media={m.media} ro={ro} />
           )}
+          {m.platforms.includes("tiktok") && (
+            <TikTokFields
+              tt={m.tt}
+              setTt={(tt) => set({ tt })}
+              account={ttAccount}
+              creatorState={ttCreator}
+              media={m.media}
+              ro={ro}
+              demo={demo}
+            />
+          )}
           <div>
             <div className="flbl">
               Media
@@ -1293,6 +1334,14 @@ export function PostModal({ demo, card, post, onClose }) {
               </div>
             </div>
           )}
+          {post?.variants.some((v) => v.status === "inbox") && (
+            <div className="notice warn" style={{ margin: 0 }} data-testid="tiktok-inbox-notice">
+              <Icon n="info" />
+              <div>
+                <b>{TT_INBOX_LABEL}</b> · {TT_INBOX_DETAIL}
+              </div>
+            </div>
+          )}
           {post?.variants.some((v) => v.lastError) && (
             <div className="notice bad" style={{ margin: 0 }}>
               <Icon n="alert" />
@@ -1371,6 +1420,7 @@ export function PostModal({ demo, card, post, onClose }) {
               >
                 {busy === "save" ? "Saving…" : "Save draft"}
               </button>
+              {canApprove && ttDirect && <TikTokDeclaration tt={m.tt} />}
               {canApprove && (
                 <button
                   className="btn ok"

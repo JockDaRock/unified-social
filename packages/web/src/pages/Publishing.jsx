@@ -11,6 +11,7 @@ import { demoStore, useDemo } from "../state/demo-store.js";
 import { AiOffNote, EmptyState, Modal, Seg } from "../ui/common.jsx";
 import { PostModal } from "./PostModal.jsx";
 import { ApproveDialog, CampaignChips } from "../ui/publish.jsx";
+import { TT_INBOX_DETAIL, TT_INBOX_LABEL } from "../lib/tiktok.js";
 
 /** Real API post -> board card. */
 export function toCard(p, tz) {
@@ -39,13 +40,13 @@ export function toCard(p, tz) {
       break;
     case "published":
       time = sentToInbox
-        ? "Sent to TikTok inbox — finish in the TikTok app"
+        ? TT_INBOX_LABEL
         : pubAt
           ? `Published ${fmtDateTime(pubAt, tz)}`
           : "Published";
       break;
     case "inbox":
-      time = "Sent to TikTok inbox — finish in the TikTok app";
+      time = TT_INBOX_LABEL;
       break;
     case "missed":
       time = `Missed · was ${fmtDateTime(p.scheduled_at, tz)}`;
@@ -75,9 +76,7 @@ export function toCard(p, tz) {
     ),
     when: p.status === "published" || p.status === "inbox" ? pubAt : p.scheduled_at,
     inboxHint:
-      p.status === "inbox" || p.variants.some((v) => v.status === "inbox")
-        ? "Sent to TikTok inbox — finish in the TikTok app"
-        : null,
+      p.status === "inbox" || p.variants.some((v) => v.status === "inbox") ? TT_INBOX_LABEL : null,
   };
 }
 
@@ -163,7 +162,7 @@ function Card({ c, onOpen, onDragStart, onDragEnd }) {
         </div>
       )}
       {c.inboxHint && (
-        <div className="warn" data-testid="tiktok-inbox-status">
+        <div className="note" data-testid="tiktok-inbox-status" title={TT_INBOX_DETAIL}>
           <Icon n="info" s={12} />
           <span className="ell">{c.inboxHint}</span>
         </div>

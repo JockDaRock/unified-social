@@ -1968,6 +1968,15 @@ details summary {
   color: #f87171;
   margin-top: 6px;
 }
+/* neutral/amber status note on a card (e.g. waiting in the TikTok inbox): not an error */
+.kc .note {
+  display: flex;
+  gap: 5px;
+  align-items: flex-start;
+  font-size: 11px;
+  color: var(--warn);
+  margin-top: 6px;
+}
 .kc.nodrag {
   cursor: pointer;
 }

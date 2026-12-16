@@ -1,6 +1,6 @@
 import crypto from "node:crypto";
 import { ProviderError } from "../lib/http.js";
-import { TT_SCOPES } from "./guide.js";
+import { scopesForApp } from "./guide.js";
 
 export const TT_AUTHORIZE = "https://www.tiktok.com/v2/auth/authorize/";
 export const TT_TOKEN = "https://open.tiktokapis.com/v2/oauth/token/";
@@ -12,7 +12,7 @@ export function authorizeUrl({ app, redirectUri, state, pkce }) {
   u.searchParams.set("client_key", app.clientId);
   u.searchParams.set("redirect_uri", redirectUri);
   u.searchParams.set("response_type", "code");
-  u.searchParams.set("scope", (app.extra?.scopes || TT_SCOPES.join(",")).replaceAll(" ", ","));
+  u.searchParams.set("scope", scopesForApp(app).join(","));
   u.searchParams.set("state", state);
   if (pkce?.verifier || pkce?.challenge) {
     // TikTok Desktop Login Kit wants the hex SHA-256 of the verifier, not base64url.

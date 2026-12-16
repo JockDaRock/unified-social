@@ -562,6 +562,56 @@ const linkedinKind = (a) => {
   return `${a.handle ? " · " : ""}${kind} · via ${via}`;
 };
 
+/** TikTok posting mode: inbox drafts (default) or Direct Post (needs video.publish). */
+function TikTokModeControl({ a, busy, act }) {
+  const pm = a.tiktokPostMode ?? { mode: "inbox", requested: "inbox", fallback: false };
+  return (
+    <div style={{ marginTop: 4, fontSize: 11.5 }} data-testid="tiktok-mode">
+      <label className="row" style={{ gap: 6 }}>
+        <span className="faint">Posting:</span>
+        <select
+          className="inp"
+          style={{ fontSize: 11.5, padding: "2px 6px" }}
+          value={pm.requested}
+          disabled={!!busy}
+          data-testid="tiktok-mode-select"
+          onChange={(e) =>
+            act(
+              "mode",
+              () =>
+                api(`/accounts/${a.id}/settings`, {
+                  method: "PATCH",
+                  body: { tiktokPostMode: e.target.value },
+                }),
+              e.target.value === "direct"
+                ? "TikTok account switched to Direct Post"
+                : "TikTok account switched to inbox drafts",
+            )
+          }
+        >
+          <option value="inbox">Inbox drafts (finish in TikTok)</option>
+          <option value="direct">Direct Post</option>
+        </select>
+      </label>
+      {pm.fallback && (
+        <div
+          className="faint"
+          style={{ marginTop: 3, color: "var(--warn)" }}
+          data-testid="tiktok-mode-fallback"
+        >
+          ⚠ {pm.message}
+        </div>
+      )}
+      {pm.mode === "direct" && (
+        <div className="faint" style={{ marginTop: 3 }}>
+          Until TikTok audits this app, Direct Post works only while the TikTok account is private,
+          and posts are visible to the creator only.
+        </div>
+      )}
+    </div>
+  );
+}
+
 function AccountRow({ a, onChange, tz }) {
   const app = useApp();
   const [busy, setBusy] = useState(null);
@@ -612,6 +662,7 @@ function AccountRow({ a, onChange, tz }) {
                 ))}
               </div>
             )}
+            {a.platform === "tiktok" && live && <TikTokModeControl a={a} busy={busy} act={act} />}
           </div>
         </div>
       </td>

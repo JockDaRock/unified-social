@@ -1287,6 +1287,137 @@
         }
       }
     },
+    "/v1/accounts/{id}/settings": {
+      "patch": {
+        "summary": "Change an account's settings (TikTok posting mode)",
+        "tags": [
+          "accounts"
+        ],
+        "description": "`tiktokPostMode`: `inbox` (default; publishing uploads a draft to the creator's TikTok inbox) or `direct` (Direct Post to the profile). Direct needs the video.publish scope on the account's sign-in; without it publishing falls back to the inbox and the account's `tiktokPostMode.message` says why.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "tiktokPostMode": {
+                    "type": "string",
+                    "enum": [
+                      "inbox",
+                      "direct"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "in": "path",
+            "name": "id",
+            "required": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "properties": {
+                    "id": {
+                      "type": "integer"
+                    },
+                    "platform": {
+                      "type": "string"
+                    },
+                    "externalId": {
+                      "type": "string"
+                    },
+                    "handle": {
+                      "type": [
+                        "null",
+                        "string"
+                      ]
+                    },
+                    "displayName": {
+                      "type": [
+                        "null",
+                        "string"
+                      ]
+                    },
+                    "status": {
+                      "type": "string"
+                    },
+                    "capabilities": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "tokenExpiresAt": {
+                      "type": [
+                        "null",
+                        "string"
+                      ]
+                    },
+                    "hasRefreshToken": {
+                      "type": "boolean"
+                    },
+                    "lastHealthAt": {
+                      "type": [
+                        "null",
+                        "string"
+                      ]
+                    },
+                    "lastError": {
+                      "type": [
+                        "null",
+                        "string"
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/accounts/{id}/tiktok/creator-info": {
+      "get": {
+        "summary": "TikTok Direct Post creator info (calls TikTok)",
+        "tags": [
+          "accounts"
+        ],
+        "description": "TikTok Query Creator Info for a Direct Post account: `nickname`, `username`, `avatarUrl` (expires after about 2 hours), `privacyLevelOptions` (the only valid `options.tiktok.privacyLevel` values; there is no default), `commentDisabled`/`duetDisabled`/`stitchDisabled` (settings the creator has turned off stay off) and `maxVideoPostDurationSec`. Needs the video.publish scope. TikTok allows 20 calls per minute per account.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "in": "path",
+            "name": "id",
+            "required": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response"
+          }
+        }
+      }
+    },
     "/v1/accounts/{id}/refresh": {
       "post": {
         "summary": "Refresh the account's access token",
