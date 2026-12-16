@@ -42,20 +42,59 @@ export function postModeOf(account) {
   return { mode: "inbox", requested: "inbox", fallback: false, message: null };
 }
 export const isDirect = (account) => postModeOf(account).mode === "direct";
+export const isBusiness = (account) => postModeOf(account).mode === "business";
 
-export function ttOptionsFromVariant(v) {
+/** TikTok Accounts API: caption limit and minimum video length (publish endpoint). */
+export const TT_BIZ_CAPTION_MAX = 2200;
+export const TT_BIZ_PUBLIC_NOTE =
+  "Posts publicly to this TikTok account through the TikTok Accounts API once approved. TikTok allows 15 API posts per day per account. It can take a few minutes for TikTok to download and process the video.";
+
+/**
+ * Editor state from a saved variant. Business API mode: comments, duets and stitches default to
+ * allowed (TikTok's own default); Direct Post: everything off by default (Content Sharing Guidelines).
+ */
+export function ttOptionsFromVariant(v, mode = null) {
   const o = v?.options?.tiktok ?? {};
+  const allow = (k) => (mode === "business" ? o[k] !== false : o[k] === true);
   return {
     ...DEFAULT_TT,
     privacyLevel: typeof o.privacyLevel === "string" ? o.privacyLevel : "",
-    allowComment: o.allowComment === true,
-    allowDuet: o.allowDuet === true,
-    allowStitch: o.allowStitch === true,
+    allowComment: allow("allowComment"),
+    allowDuet: allow("allowDuet"),
+    allowStitch: allow("allowStitch"),
     commercialContent: o.commercialContent === true,
     yourBrand: o.yourBrand === true,
     brandedContent: o.brandedContent === true,
     isAigc: o.isAigc === true,
   };
+}
+
+/** options.tiktok for a Business API (public) post. */
+export function ttBusinessPayload(tt) {
+  return {
+    allowComment: tt.allowComment === true,
+    allowDuet: tt.allowDuet === true,
+    allowStitch: tt.allowStitch === true,
+    yourBrand: tt.yourBrand === true,
+    brandedContent: tt.brandedContent === true,
+    commercialContent: tt.yourBrand === true || tt.brandedContent === true,
+    isAigc: tt.isAigc === true,
+  };
+}
+
+/** Why a Business API post can't be approved yet. */
+export function ttBusinessIssues(tt, { creator, creatorError, media, text } = {}) {
+  const out = [];
+  if (creatorError) out.push(`TikTok: ${creatorError}`);
+  if (String(text ?? "").length > TT_BIZ_CAPTION_MAX)
+    out.push(`TikTok: captions can be at most ${TT_BIZ_CAPTION_MAX} characters.`);
+  const v = (media ?? []).find((m) => m.type === "video");
+  const ms = v?.durationMs ?? v?.duration_ms;
+  if (typeof ms === "number" && ms < 3000)
+    out.push("TikTok: videos must be at least 3 seconds long.");
+  const d = durationIssue(media, creator);
+  if (d) out.push(d);
+  return out;
 }
 
 /** options.tiktok for the API (only for accounts in Direct Post mode). */

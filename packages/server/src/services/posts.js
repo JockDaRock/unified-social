@@ -1,7 +1,11 @@
 import fs from "node:fs";
 import path from "node:path";
 import { CANCEL_JOB_SET, scheduleJob } from "@unified-social/jobs";
-import { getProvider, tiktokDirect } from "@unified-social/providers";
+import { getProvider, tiktokDirect, tiktokBusinessPublish } from "@unified-social/providers";
+
+/** TikTok Accounts API status follow-ups: every 3 minutes (post ids can take up to 3), 12 times. */
+const TT_FOLLOW_UP_MS = 3 * 60_000;
+const TT_FOLLOW_UP_MAX = 12;
 import { badRequest, notFound, conflict, HttpError } from "./http-errors.js";
 import { missingText, storedContent } from "@unified-social/core/post-text";
 
@@ -74,6 +78,12 @@ export function createPostsService({ db, connections, audit, now, sleep, media, 
               ? JSON.parse(account.meta || "{}")
               : (account.meta ?? {}),
           scopes: account.scopes ?? null,
+          businessScopes:
+            account.businessScopes !== undefined
+              ? account.businessScopes
+              : account.id != null && account.platform === "tiktok"
+                ? connections.businessScopesOf(account.id)
+                : null,
         }
       : null,
   });
@@ -128,7 +138,7 @@ export function createPostsService({ db, connections, audit, now, sleep, media, 
   function variantsOf(postId) {
     return db
       .prepare(
-        `SELECT v.*, a.platform, a.handle, a.display_name, a.connector, a.meta AS account_meta, a.scopes AS account_scopes FROM post_variants v JOIN social_accounts a ON a.id = v.account_id WHERE v.post_id = ? ORDER BY v.id`,
+        `SELECT v.*, a.platform, a.handle, a.display_name, a.connector, a.meta AS account_meta, a.scopes AS account_scopes, (SELECT t.scopes FROM account_api_tokens t WHERE t.account_id = a.id AND t.kind = 'tiktok_business' AND t.token_ref IS NOT NULL AND t.status != 'needs_reauth') AS business_scopes, (SELECT COUNT(*) FROM account_api_tokens t WHERE t.account_id = a.id AND t.kind = 'tiktok_business' AND t.token_ref IS NOT NULL AND t.status != 'needs_reauth') AS business_linked FROM post_variants v JOIN social_accounts a ON a.id = v.account_id WHERE v.post_id = ? ORDER BY v.id`,
       )
       .all(postId)
       .map((v) => ({
@@ -150,6 +160,7 @@ export function createPostsService({ db, connections, audit, now, sleep, media, 
               tiktokPostMode: tiktokDirect.resolvePostMode({
                 meta: JSON.parse(v.account_meta || "{}"),
                 scopes: v.account_scopes,
+                businessScopes: v.business_linked ? (v.business_scopes ?? "") : null,
               }),
             }
           : {}),
@@ -171,7 +182,11 @@ export function createPostsService({ db, connections, audit, now, sleep, media, 
     const media = annotateMedia(resolveMedia(JSON.parse(v.media)));
     return adapter.validate(
       withOptions({ text: v.text, link: options.link, media }, options),
-      validateCtx(v.connector, { meta: v.account_meta, scopes: v.account_scopes }),
+      validateCtx(v.connector, {
+        meta: v.account_meta,
+        scopes: v.account_scopes,
+        businessScopes: v.business_linked ? (v.business_scopes ?? "") : null,
+      }),
     );
   }
 
@@ -929,6 +944,7 @@ export function createPostsService({ db, connections, audit, now, sleep, media, 
     // from now), never when the post is drafted, approved or scheduled.
     let linkIds = [];
     let published = false;
+    let keepLinks = false;
     try {
       if (adapter.publicMediaLinks && publicMedia) {
         const prepared = publicMedia.prepareInstagram(variant.media, {
@@ -941,6 +957,11 @@ export function createPostsService({ db, connections, audit, now, sleep, media, 
       } else if (adapter.publicVideoLinks && publicMedia) {
         // Facebook video: a public link when publicly hosted (file_url), else a chunked upload.
         const prepared = publicMedia.prepareFacebook(variant.media, { variantId: v.id });
+        variant.media = prepared.media;
+        linkIds = prepared.linkIds;
+      } else if (adapter.needsPublicVideoLink?.(ac) && publicMedia) {
+        // TikTok Accounts API: TikTok downloads the video from video_url (recommended TTL 30+ min).
+        const prepared = publicMedia.prepareTikTok(variant.media, { variantId: v.id });
         variant.media = prepared.media;
         linkIds = prepared.linkIds;
       }
@@ -976,6 +997,20 @@ export function createPostsService({ db, connections, audit, now, sleep, media, 
         "INSERT INTO publications (variant_id, external_post_id, url, published_at, scheduled_remote) VALUES (?, ?, ?, ?, 0)",
       ).run(v.id, out.externalId, out.url ?? null, iso(now()));
       const publishedStatus = out.status === "inbox" ? "inbox" : "published";
+      keepLinks = Boolean(out.keepPublicLinks);
+      if (out.followUp?.publishId)
+        // TikTok Accounts API: still downloading or no public post id yet; check again later.
+        scheduleJob(db, {
+          type: "tiktok_publish_status",
+          payload: {
+            postId: post.id,
+            variantId: v.id,
+            publishId: out.followUp.publishId,
+            attempt: 1,
+          },
+          runAt: new Date(now().getTime() + TT_FOLLOW_UP_MS),
+          idempotencyKey: `tt-status:${v.id}:${out.followUp.publishId}:1`,
+        });
       db.prepare("UPDATE post_variants SET status = ?, last_error = NULL WHERE id = ?").run(
         publishedStatus,
         v.id,
@@ -1026,7 +1061,8 @@ export function createPostsService({ db, connections, audit, now, sleep, media, 
     } finally {
       // Published: the platform has the files, so the links die now. Failed: keep them a short
       // grace period (the platform may still be downloading); a retry mints new ones.
-      if (linkIds.length)
+      // TikTok Accounts API still downloading: the link lives until its own expiry.
+      if (linkIds.length && !keepLinks)
         publicMedia.revoke(
           linkIds,
           published && !adapter.publicVideoLinks
@@ -1037,6 +1073,63 @@ export function createPostsService({ db, connections, audit, now, sleep, media, 
               },
         );
     }
+  }
+
+  /**
+   * TikTok Accounts API follow-up: check a publish TikTok was still processing (or that had no
+   * public post id yet). Complete: store the post id and permalink. Failed: mark the variant
+   * failed with a plain reason. Still processing: check again, up to TT_FOLLOW_UP_MAX times
+   * (TikTok says about 30 minutes is enough to download a 1 GB file).
+   */
+  async function checkTikTokPublish({ postId, variantId, publishId, attempt = 1 }) {
+    const v = db.prepare("SELECT * FROM post_variants WHERE id = ?").get(variantId);
+    if (!v) return { skipped: "variant gone" };
+    const adapter = getProvider("tiktok");
+    const ac = connections.accountContext(v.account_id);
+    const st = await adapter.publishStatus(ac, publishId);
+    const pub = db
+      .prepare("SELECT * FROM publications WHERE variant_id = ? ORDER BY id DESC")
+      .get(variantId);
+    if (st.status === "FAILED") {
+      const why = tiktokBusinessPublish.plainBusinessReason(st.reason ?? "internal");
+      db.prepare("UPDATE post_variants SET status = 'failed', last_error = ? WHERE id = ?").run(
+        why,
+        variantId,
+      );
+      audit({
+        actor: "system",
+        action: "post.publish_failed",
+        resource: `post:${postId}`,
+        detail: { variantId, publishId, reason: st.reason, platform: "tiktok", mode: "business" },
+      });
+      finalize(postId);
+      return { status: st.status, reason: st.reason };
+    }
+    const postIdOnTikTok = st.postIds[0] ?? null;
+    if (st.status === "PUBLISH_COMPLETE" && postIdOnTikTok) {
+      const url = tiktokBusinessPublish.permalinkOf(ac.account?.handle, postIdOnTikTok);
+      if (pub)
+        db.prepare("UPDATE publications SET external_post_id = ?, url = ? WHERE id = ?").run(
+          postIdOnTikTok,
+          url,
+          pub.id,
+        );
+      audit({
+        actor: "system",
+        action: "post.publish_confirmed",
+        resource: `post:${postId}`,
+        detail: { variantId, publishId, postId: postIdOnTikTok, url, platform: "tiktok" },
+      });
+      return { status: st.status, postId: postIdOnTikTok, url };
+    }
+    if (attempt < TT_FOLLOW_UP_MAX)
+      scheduleJob(db, {
+        type: "tiktok_publish_status",
+        payload: { postId, variantId, publishId, attempt: attempt + 1 },
+        runAt: new Date(now().getTime() + TT_FOLLOW_UP_MS),
+        idempotencyKey: `tt-status:${variantId}:${publishId}:${attempt + 1}`,
+      });
+    return { status: st.status, again: attempt < TT_FOLLOW_UP_MAX };
   }
 
   /** Mark a natively scheduled FB variant as published after its time passed. */
@@ -1140,6 +1233,7 @@ export function createPostsService({ db, connections, audit, now, sleep, media, 
     publishNow,
     publishVariant,
     confirmRemote,
+    checkTikTokPublish,
     cancel,
   };
 }

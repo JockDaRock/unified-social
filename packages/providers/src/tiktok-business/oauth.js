@@ -13,7 +13,7 @@
  *  - The redirect may carry `auth_code` (the token field name) or `code`; we accept either.
  */
 import { ProviderError } from "../lib/http.js";
-import { TTB_SCOPES } from "./guide.js";
+import { businessScopesForApp } from "./guide.js";
 
 export const TTB_AUTHORIZE = "https://www.tiktok.com/v2/auth/authorize/";
 export const TTB_API = "https://business-api.tiktok.com";
@@ -30,7 +30,7 @@ export function authorizeUrl({ app, redirectUri, state }) {
   u.searchParams.set(clientParam, app.clientId);
   u.searchParams.set("redirect_uri", redirectUri);
   u.searchParams.set("response_type", extra.responseType || "code");
-  u.searchParams.set("scope", (extra.scopes || TTB_SCOPES.join(",")).replaceAll(" ", ","));
+  u.searchParams.set("scope", businessScopesForApp(app).join(","));
   u.searchParams.set("state", state);
   // Default on: otherwise a previous grant skips the permission page.
   if (extra.disableAutoAuth !== "0") u.searchParams.set("disable_auto_auth", "1");

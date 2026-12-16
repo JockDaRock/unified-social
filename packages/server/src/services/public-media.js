@@ -40,6 +40,8 @@ export const PUBLIC_LINK_DEFAULTS = Object.freeze({
 });
 const TOKEN_RE = /^([a-f0-9]{32})\.(\d{9,11})\.([A-Za-z0-9_-]{43})$/;
 const IG_IMAGE_MAX_BYTES = 8 * 1024 * 1024;
+/** TikTok Accounts API video links: at least 90 minutes (TikTok: TTL 30+ min, 1 h download limit). */
+export const TIKTOK_MIN_TTL_MIN = 90;
 
 const withoutPath = (m) => {
   const out = { ...m };
@@ -447,6 +449,44 @@ export function createPublicMediaService({
     return { media: out, linkIds };
   }
 
+  /**
+   * TikTok Accounts API: a stored video goes to TikTok as video_url, which TikTok downloads after
+   * the publish call returns. TikTok recommends a TTL of at least 30 minutes and gives up after a
+   * one-hour download, so these links live at least TIKTOK_MIN_TTL_MIN (longer if the configured
+   * TTL is longer) and are not revoked when the publish call returns. Not publicly hosted: throws,
+   * since TikTok has no upload alternative on this API.
+   * https://business-api.tiktok.com/portal/docs/publish-a-public-video-post-to-an-owned-account/v1.3
+   */
+  function prepareTikTok(items, { variantId = null } = {}) {
+    const linkIds = [];
+    const out = [];
+    try {
+      for (const m of items ?? []) {
+        if (m.type !== "video" || m.url || !m.mediaId) {
+          out.push(m);
+          continue;
+        }
+        if (!available())
+          throw Object.assign(
+            new HttpError(
+              409,
+              "public_media_unavailable",
+              `TikTok Business API publishing downloads the video from a public web address, and this Unified Social isn't publicly hosted (${unavailableReason()}). Turn on internet mode (Network access) or put a public video URL on the post.`,
+            ),
+            { kind: "invalid" },
+          );
+        const ttlMs = Math.max(settings().ttlMinutes, TIKTOK_MIN_TTL_MIN) * MIN;
+        const l = issue(m.mediaId, { purpose: "tiktok.publish", variantId, ttlMs });
+        linkIds.push(l.id);
+        out.push({ ...m, url: l.url });
+      }
+    } catch (err) {
+      revoke(linkIds, { reason: "prepare_failed" });
+      throw err;
+    }
+    return { media: out, linkIds };
+  }
+
   return {
     settings,
     status,
@@ -459,6 +499,7 @@ export function createPublicMediaService({
     allow,
     prepareInstagram,
     prepareFacebook,
+    prepareTikTok,
     jpegOf,
     sweep,
   };

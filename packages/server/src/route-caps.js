@@ -73,6 +73,8 @@ export const ROUTE_CAPS = {
   "POST /v1/accounts/:id/refresh": "accounts.manage",
   "PATCH /v1/accounts/:id/settings": "accounts.manage",
   "GET /v1/accounts/:id/tiktok/creator-info": "posts.create",
+  "POST /v1/accounts/:id/tiktok/business-check": "accounts.manage",
+  "POST /v1/tiktok-business/url-property": "accounts.manage",
   "DELETE /v1/accounts/:id": "accounts.manage",
   "GET /v1/accounts/:id/transfer-preview": "accounts.transfer",
   "POST /v1/accounts/:id/move": "accounts.transfer",

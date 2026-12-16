@@ -17,6 +17,12 @@ import {
   TT_TITLE_MAX,
 } from "./direct.js";
 import {
+  publishBusinessVideo,
+  publishStatus as businessPublishStatus,
+  validateBusiness,
+  videoSettings as businessVideoSettings,
+} from "../tiktok-business/publish.js";
+import {
   listBusinessComments,
   replyToBusinessComment,
   fetchBusinessInsights,
@@ -42,8 +48,9 @@ export function validate(variant, ctx = {}) {
   const errors = [];
   const videos = (variant.media ?? []).filter((m) => m.type === "video" && !m.missing);
   if (videos.length !== 1) errors.push("TikTok posts need exactly one video.");
-  const direct = resolvePostMode(ctx.account).mode === "direct";
-  if (direct) return [...errors, ...validateDirect(variant)];
+  const mode = resolvePostMode(ctx.account).mode;
+  if (mode === "direct") return [...errors, ...validateDirect(variant)];
+  if (mode === "business") return [...errors, ...validateBusiness(variant, ctx)];
   const text = String(variant.text ?? "");
   if (text.length > CAPTION_MAX)
     errors.push(`TikTok captions can be at most ${CAPTION_MAX} characters.`);
@@ -57,9 +64,21 @@ export { TT_TITLE_MAX };
  * settings, max duration). Needs the video.publish scope.
  */
 export async function creatorInfo(ac) {
+  // Business API mode: the account's post settings from /business/video/settings/.
+  if (resolvePostMode(ac.account).mode === "business") return businessVideoSettings(ac);
   if (!hasPublishScope(ac.account?.scopes))
     throw new ProviderError(TT_NO_SCOPE_MESSAGE, { provider: PROVIDER, kind: "permission" });
   return queryCreatorInfo(createTikTokClient(ac));
+}
+
+/** Business API: the status of a publish (follow-up checks after the publish call). */
+export function publishStatus(ac, publishId) {
+  return businessPublishStatus(ac, publishId);
+}
+
+/** Business API posts need a public link to the video (the server mints one at publish time). */
+export function needsPublicVideoLink(ac) {
+  return resolvePostMode(ac?.account).mode === "business";
 }
 
 export function canNativeSchedule() {
@@ -77,6 +96,8 @@ export async function publish(ac, variant, opts = {}) {
     const out = await directPostVideo(tt, variant, video, { sleep: opts.sleep });
     return { ...out, mode: "direct" };
   }
+  if (mode.mode === "business")
+    return publishBusinessVideo(ac, variant, video, { sleep: opts.sleep });
   const uploaded = await chunkedInboxUpload(tt, { item: video });
   return {
     externalId: uploaded.publishId,

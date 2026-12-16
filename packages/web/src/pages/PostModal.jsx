@@ -9,7 +9,10 @@ import { TikTokDeclaration, TikTokFields, useTikTokCreator } from "./TikTokField
 import {
   TT_INBOX_DETAIL,
   TT_INBOX_LABEL,
+  isBusiness,
   isDirect,
+  ttBusinessIssues,
+  ttBusinessPayload,
   ttIssues,
   ttOptionsFromVariant,
   ttOptionsPayload,
@@ -156,7 +159,14 @@ export function PostModal({ demo, card, post, onClose }) {
       yt: ytOptionsFromVariant((post?.variants ?? []).find((v) => v.platform === "youtube")) || {
         ...DEFAULT_YT,
       },
-      tt: ttOptionsFromVariant((post?.variants ?? []).find((v) => v.platform === "tiktok")),
+      tt: (() => {
+        const ttV = (post?.variants ?? []).find((v) => v.platform === "tiktok");
+        const ttA = ttV
+          ? byId(ttV.accountId)
+          : accountIds.map((id) => byId(id)).find((a) => a?.platform === "tiktok");
+        const mode = ttV?.tiktokPostMode?.mode ?? (ttA && isBusiness(ttA) ? "business" : null);
+        return ttOptionsFromVariant(ttV, mode);
+      })(),
     };
   };
   const [m, setM] = useState(initial);
@@ -181,17 +191,32 @@ export function PostModal({ demo, card, post, onClose }) {
     ? null
     : (m.accountIds.map((id) => byId(id)).find((a) => a?.platform === "tiktok") ?? null);
   const ttDirect = Boolean(ttAccount) && isDirect(ttAccount) && m.platforms.includes("tiktok");
-  const ttCreator = useTikTokCreator(ttAccount?.id, ttDirect && editable);
+  /** TikTok Business API (public): settings from /business/video/settings/, no declaration. */
+  const ttBusiness = Boolean(ttAccount) && isBusiness(ttAccount) && m.platforms.includes("tiktok");
+  const ttCreator = useTikTokCreator(ttAccount?.id, (ttDirect || ttBusiness) && editable);
+  const ttLoading = ttCreator.loading
+    ? ["TikTok: still loading the account's posting settings."]
+    : [];
   const ttProblems = ttDirect
     ? [
-        ...(ttCreator.loading ? ["TikTok: still loading the account's posting settings."] : []),
+        ...ttLoading,
         ...ttIssues(m.tt, {
           creator: ttCreator.creator,
           creatorError: ttCreator.error,
           media: m.media,
         }),
       ]
-    : [];
+    : ttBusiness
+      ? [
+          ...ttLoading,
+          ...ttBusinessIssues(m.tt, {
+            creator: ttCreator.creator,
+            creatorError: ttCreator.error,
+            media: m.media,
+            text: effectiveText(m, "tiktok"),
+          }),
+        ]
+      : [];
   const t = m.platforms.includes(tab) ? tab : m.platforms[0];
   /** Two or more platforms: "Text for all platforms" plus optional "<Platform> only" versions. */
   const several = m.platforms.length > 1;
@@ -237,6 +262,8 @@ export function PostModal({ demo, card, post, onClose }) {
         if (platform === "youtube") row.options = ytOptionsPayload(m.yt);
         if (platform === "tiktok" && isDirect(byId(id)))
           row.options = { tiktok: ttOptionsPayload(m.tt) };
+        else if (platform === "tiktok" && isBusiness(byId(id)))
+          row.options = { tiktok: ttBusinessPayload(m.tt) };
         return row;
       }),
     scheduledAt: at,

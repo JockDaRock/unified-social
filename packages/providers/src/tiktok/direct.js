@@ -27,7 +27,7 @@ export const TT_PRIVACY_LEVELS = [
   "FOLLOWER_OF_CREATOR",
   "SELF_ONLY",
 ];
-export const TT_POST_MODES = ["inbox", "direct"];
+export const TT_POST_MODES = ["inbox", "direct", "business"];
 /** Status polling: Get Post Status allows 30 requests per minute per token. */
 export const TT_STATUS_POLLS = 24;
 export const TT_STATUS_INTERVAL_MS = 5000;
@@ -46,15 +46,32 @@ export const hasPublishScope = (scopes) => scopeSet(scopes).has(TT_PUBLISH_SCOPE
 export const TT_NO_SCOPE_MESSAGE =
   "Direct Post is turned on for this TikTok account, but its sign-in doesn't include the video.publish permission, so posts go to the TikTok inbox as drafts instead. Turn on Direct Post for the TikTok app in Setup → TikTok (and in the TikTok developer portal), then reconnect the account.";
 
+export const TT_NO_BUSINESS_MESSAGE =
+  "This TikTok account is set to publish through the TikTok Accounts API, but it isn't connected to it, so posts go to the TikTok inbox as drafts instead. Connect it under Setup → TikTok Accounts API.";
+export const TT_NO_BUSINESS_SCOPE_MESSAGE =
+  "This TikTok account is set to publish through the TikTok Accounts API, but that connection doesn't include the Video Publish permission (video.publish), so posts go to the TikTok inbox as drafts instead. Make sure the TikTok for Business app has TikTok Accounts → Video Publish, then reconnect under Setup → TikTok Accounts API.";
+
 /**
- * Which posting mode an account uses. meta.tiktokPostMode is "inbox" (default) or "direct";
- * direct needs the video.publish scope on the account's grant, otherwise it falls back to inbox.
- * @param {{ meta?: any, scopes?: string|null }} account
- * @returns {{ mode: 'inbox'|'direct', requested: 'inbox'|'direct', fallback: boolean, message: string|null }}
+ * Which posting mode an account uses. meta.tiktokPostMode is "inbox" (default), "direct" (Content
+ * Posting API Direct Post; needs video.publish on the Login Kit grant) or "business" (TikTok
+ * Accounts API public publishing; needs video.publish on the Accounts API grant). A mode that
+ * isn't ready falls back to inbox with a message saying why.
+ * @param {{ meta?: any, scopes?: string|null, businessScopes?: string|null }} account
+ *   businessScopes: the Accounts API grant's scopes, null when it isn't connected
+ * @returns {{ mode: 'inbox'|'direct'|'business', requested: 'inbox'|'direct'|'business', fallback: boolean, message: string|null }}
  */
 export function resolvePostMode(account) {
-  const requested = account?.meta?.tiktokPostMode === "direct" ? "direct" : "inbox";
+  const want = account?.meta?.tiktokPostMode;
+  const requested = want === "direct" || want === "business" ? want : "inbox";
   if (requested === "inbox") return { mode: "inbox", requested, fallback: false, message: null };
+  if (requested === "business") {
+    const b = account?.businessScopes;
+    if (b == null)
+      return { mode: "inbox", requested, fallback: true, message: TT_NO_BUSINESS_MESSAGE };
+    if (scopeSet(b).has(TT_PUBLISH_SCOPE))
+      return { mode: "business", requested, fallback: false, message: null };
+    return { mode: "inbox", requested, fallback: true, message: TT_NO_BUSINESS_SCOPE_MESSAGE };
+  }
   if (hasPublishScope(account?.scopes))
     return { mode: "direct", requested, fallback: false, message: null };
   return { mode: "inbox", requested, fallback: true, message: TT_NO_SCOPE_MESSAGE };

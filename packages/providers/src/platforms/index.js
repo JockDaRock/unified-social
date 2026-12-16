@@ -134,6 +134,9 @@ export const tiktok = {
   canNativeSchedule: tt.canNativeSchedule,
   publish: tt.publish,
   creatorInfo: tt.creatorInfo,
+  publishStatus: tt.publishStatus,
+  // Business API mode: TikTok downloads the video from a public link minted at publish time.
+  needsPublicVideoLink: tt.needsPublicVideoLink,
   listOwnPosts: tt.listOwnPosts,
   fetchInbox: tt.fetchInbox,
   reply: tt.reply,

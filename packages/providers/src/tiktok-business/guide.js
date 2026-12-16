@@ -27,6 +27,24 @@ export const TTB_SCOPES = [
   "comment.list.manage",
 ];
 
+/** Video Publish (TikTok Accounts → Video Publish on the app): public posts via /business/video/publish/. */
+export const TTB_PUBLISH_SCOPE = "video.publish";
+
+/**
+ * Scopes for the authorize URL: an explicit override list exactly as given, else the defaults plus
+ * video.publish (unless Video Publish is turned off for the app).
+ */
+export function businessScopesForApp(app) {
+  const extra = app?.extra ?? {};
+  if (extra.scopes)
+    return String(extra.scopes)
+      .split(/[\s,]+/)
+      .filter(Boolean);
+  const base = [...TTB_SCOPES];
+  if (extra.videoPublish !== "off") base.push(TTB_PUBLISH_SCOPE);
+  return base;
+}
+
 export const TTB_SCOPE_REASONS = {
   "user.info.basic": "Identify the authorized TikTok account (display name, profile image).",
   "user.info.username": "Read the @username so we can link this to your existing TikTok account.",
@@ -40,6 +58,8 @@ export const TTB_SCOPE_REASONS = {
   "video.insights": "Pull official post insights such as watch time and audience, when available.",
   "comment.list": "List comments on your owned organic videos in the Inbox.",
   "comment.list.manage": "Reply to comments on your owned organic videos from the Inbox.",
+  "video.publish":
+    "Publish videos the team approved in Unified Social publicly to the owned TikTok account (/business/video/publish/).",
 };
 
 export const tiktokBusinessGuide = {
@@ -71,7 +91,11 @@ export const tiktokBusinessGuide = {
     },
     {
       title: "Create a developer app and register the redirect URL",
-      body: "In My Apps, click Create an App. This is a new app, not your Login Kit app. Name it (for example “Unified Social”), describe intended uses and that access is internal only, and register the redirect URL shown on this page exactly (https, trailing slash, no port). Under Scope of permission, select the TikTok Accounts group: Account User, Get Account Media, Account Comment → Get Business Comment, and Account Comment → Manage Account Comment. Upload an app logo (JPG, JPEG or PNG, at most 512×512) or authorization will show an error. App review takes two to three business days.",
+      body: "In My Apps, click Create an App. This is a new app, not your Login Kit app. Name it (for example “Unified Social”), describe intended uses and that access is internal only, and register the redirect URL shown on this page exactly (https, trailing slash, no port). Under Scope of permission, select the TikTok Accounts group: Account User, Get Account Media, Account Comment → Get Business Comment, and Account Comment → Manage Account Comment, plus Video Publish if you want to publish public posts from Unified Social (Business API posting mode). Upload an app logo (JPG, JPEG or PNG, at most 512×512) or authorization will show an error. App review takes two to three business days.",
+    },
+    {
+      title: "Verify the media domain (only for Business API publishing)",
+      body: "TikTok downloads Business API videos from Unified Social's public media links (https://social.example.com/m/…), and only from a verified URL property. In the TikTok account row's Posting setting choose Business API (public), click Add domain to get the DNS TXT value, add it as a TXT record on the domain, then click Check verification. Verifying the domain also covers its subdomains.",
     },
     {
       title: "Turn on Analytics in the TikTok app",

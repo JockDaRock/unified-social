@@ -149,7 +149,8 @@ const variantInput = z.object({
     .optional()
     .describe(
       "Per-platform fields. YouTube: title (required), tags, categoryId, privacyStatus (public|unlisted|private; default public), madeForKids (default false), containsSyntheticMedia (default false), shorts, thumbnailMediaId. " +
-        "TikTok Direct Post (accounts whose tiktokPostMode.mode is direct): options.tiktok = { privacyLevel (required, no default; one of get_tiktok_creator_info privacyLevelOptions), allowComment, allowDuet, allowStitch (default false; ignored when the creator has them off), commercialContent (default false), yourBrand, brandedContent (when commercialContent is true at least one is required; brandedContent can't be SELF_ONLY), isAigc }. Text is the TikTok caption (max 2200). A person must still approve before it posts.",
+        "TikTok Direct Post (accounts whose tiktokPostMode.mode is direct): options.tiktok = { privacyLevel (required, no default; one of get_tiktok_creator_info privacyLevelOptions), allowComment, allowDuet, allowStitch (default false; ignored when the creator has them off), commercialContent (default false), yourBrand, brandedContent (when commercialContent is true at least one is required; brandedContent can't be SELF_ONLY), isAigc }. Text is the TikTok caption (max 2200). A person must still approve before it posts. " +
+        "TikTok Business API (accounts whose tiktokPostMode.mode is business; public posts): options.tiktok = { allowComment, allowDuet, allowStitch (default true; ignored when get_tiktok_creator_info says they're disabled), yourBrand (Promotional content), brandedContent (Paid partnership), isAigc }; no privacyLevel (always public). Caption max 2200; video 3 s up to maxVideoPostDurationSec.",
     ),
 });
 
@@ -377,7 +378,7 @@ export function createMcpServer({
     "get_tiktok_creator_info",
     {
       description:
-        "For a TikTok account in Direct Post mode: the creator's nickname, username, avatar, the allowed privacy levels (privacyLevelOptions), whether comments/duets/stitches are turned off on the account, and the longest video it can post (maxVideoPostDurationSec). Call it before setting options.tiktok on a post. Calls TikTok (20 per minute per account).",
+        'For a TikTok account in Direct Post or Business API mode: the creator\'s nickname, username, avatar, the allowed privacy levels (privacyLevelOptions; Direct Post only), whether comments/duets/stitches are turned off on the account, and the longest video it can post (maxVideoPostDurationSec). source is "business" for Business API mode. Call it before setting options.tiktok on a post. Calls TikTok.',
       inputSchema: {
         accountId: z.number().int().positive().describe("A TikTok account id from list_accounts"),
         workspace: workspaceArg,
