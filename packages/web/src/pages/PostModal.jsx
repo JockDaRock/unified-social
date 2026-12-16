@@ -63,7 +63,8 @@ const EDITABLE = new Set([
   "cancelled",
   "scheduled",
 ]);
-const DELETABLE = (s) => !["publishing", "published"].includes(s);
+// Published posts (including TikTok inbox uploads) can be deleted too: they are hidden here only.
+const DELETABLE = (s) => s !== "publishing";
 const DEMO_HANDLE = {
   linkedin: "Northwind Coffee Co.",
   x: "Northwind Coffee @NorthwindCoffee",
@@ -373,7 +374,10 @@ export function PostModal({ demo, card, post, onClose }) {
   const onDelete = async () => {
     const ok = await app.confirm({
       title: "Delete this post?",
-      body: `${status === "scheduled" ? "This cancels the schedule (including Meta’s native schedule) and " : "This "}removes the post and its per-platform versions from this computer.`,
+      body:
+        status === "published"
+          ? "This removes the post from Unified Social only. It stays on the social platform (or in the TikTok inbox), and its publishing and metrics history is kept."
+          : `${status === "scheduled" ? "This cancels the schedule (including Meta’s native schedule) and " : "This "}removes the post and its per-platform versions from this computer.`,
       ok: "Delete",
       danger: true,
     });

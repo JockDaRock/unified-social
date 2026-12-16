@@ -204,7 +204,7 @@ export function createAssistService({
       .filter((a) => a.status === "connected");
     const platforms = [...new Set(accounts.map((a) => a.platform))];
     const recent = db
-      .prepare("SELECT content FROM posts WHERE workspace_id = ? ORDER BY id DESC LIMIT 8")
+      .prepare("SELECT content FROM posts WHERE workspace_id = ? AND deleted_at IS NULL ORDER BY id DESC LIMIT 8")
       .pluck()
       .all(principal.workspaceId);
     const out = await ask(
