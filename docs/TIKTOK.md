@@ -115,6 +115,29 @@ Comments, comment replies and official business insights use the **TikTok Accoun
    existing TikTok account with the same @username and does not replace the Login Kit login used
    for inbox drafts.
 
+### Business API (public) posting mode
+
+With **Video Publish** granted on the Accounts API app, a TikTok account can post publicly from
+Unified Social instead of sending inbox drafts:
+
+1. Make sure the app has **TikTok Accounts → Video Publish** (a scope increase needs the Accounts
+   API Access Application Form and another app review). Unified Social asks for `video.publish`
+   when you connect unless **Video Publish** is set to _off_ on the Setup card.
+2. Connect (or reconnect) the account under **Setup → TikTok Accounts API**.
+3. In the account row choose **Posting: Business API (public)** and click **Check permissions**
+   (calls `/tt_user/token_info/get/`). Without `video.publish` the account falls back to inbox
+   drafts and says why.
+4. Verify the media domain: TikTok downloads the video from a temporary public link
+   (`https://social.example.com/m/…`, kept at least 90 minutes) and only from a verified URL property.
+   Click **Add domain**, add the DNS TXT value it shows, then **Check verification**.
+
+Publishing reads `/business/video/settings/` (max duration, comment/duet/stitch turned off),
+calls `/business/video/publish/`, polls `/business/publish/status/`, and if TikTok is still
+processing a background job checks every 3 minutes (up to 12 times) and then stores the post id and
+link. TikTok allows 6 API posts per minute and 15 per day per account. API and MCP:
+`options.tiktok = { allowComment, allowDuet, allowStitch, yourBrand, brandedContent, isAigc }`
+(interactions default to allowed); approval is still required.
+
 Features turn on automatically once that app is connected. The old `tiktok.businessApi` config flag
 is still read for compatibility but is no longer required.
 
@@ -130,3 +153,5 @@ Official references:
 - Accounts API get started: https://business-api.tiktok.com/portal/docs/get-started/v1.3
 - Accounts API authorization: https://business-api.tiktok.com/portal/docs/accounts-api-authorization/v1.3
 - Accounts API authentication: https://business-api.tiktok.com/portal/docs/accounts-api-authentication/v1.3
+- Publish a public video: https://business-api.tiktok.com/portal/docs/publish-a-public-video-post-to-an-owned-account/v1.3
+- URL properties: https://business-api.tiktok.com/portal/docs/manage-url-properties/v1.3

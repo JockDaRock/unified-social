@@ -562,7 +562,71 @@ const linkedinKind = (a) => {
   return `${a.handle ? " · " : ""}${kind} · via ${via}`;
 };
 
-/** TikTok posting mode: inbox drafts (default) or Direct Post (needs video.publish). */
+/**
+ * TikTok downloads Business API videos from this Unified Social's public media links, so the
+ * links' domain must be a verified URL property on the TikTok for Business app. Add it (TikTok
+ * returns a DNS TXT value), then check it after the TXT record is in place.
+ */
+function TikTokUrlProperty() {
+  const app = useApp();
+  const [domain, setDomain] = useState(() => window.location.hostname);
+  const [info, setInfo] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const run = async (action) => {
+    setBusy(true);
+    try {
+      const out = await api("/tiktok-business/url-property", {
+        method: "POST",
+        body: { action, url: domain.trim(), propertyType: 1 },
+      });
+      setInfo(out);
+      if (action === "verify")
+        app.toast(
+          out.status === 1 ? "TikTok verified the domain" : "TikTok hasn't verified the domain yet",
+          out.status === 1 ? "ok" : "bad",
+        );
+    } catch (err) {
+      app.toast(err.message, "bad");
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div style={{ marginTop: 4 }} data-testid="tiktok-url-property">
+      <div className="faint">
+        TikTok downloads the video from this app's public media links. Their domain must be a
+        verified URL property on your TikTok for Business app.
+      </div>
+      <div className="row" style={{ gap: 6, marginTop: 3 }}>
+        <input
+          className="inp"
+          style={{ fontSize: 11.5, padding: "2px 6px", width: 180 }}
+          value={domain}
+          aria-label="Media domain"
+          onChange={(e) => setDomain(e.target.value)}
+        />
+        <button className="btn sm" disabled={busy || !domain.trim()} onClick={() => run("add")}>
+          Add domain
+        </button>
+        <button className="btn sm" disabled={busy || !domain.trim()} onClick={() => run("verify")}>
+          Check verification
+        </button>
+      </div>
+      {info && (
+        <div className="faint" style={{ marginTop: 3 }} data-testid="tiktok-url-property-info">
+          {info.status === 1
+            ? "Verified."
+            : "Pending: add a DNS TXT record on " +
+              info.url +
+              " with this value, then Check verification: "}
+          {info.status !== 1 && info.signature && <code>{info.signature}</code>}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** TikTok posting mode: inbox drafts (default), Direct Post or Business API (public). */
 function TikTokModeControl({ a, busy, act }) {
   const pm = a.tiktokPostMode ?? { mode: "inbox", requested: "inbox", fallback: false };
   return (
@@ -585,12 +649,15 @@ function TikTokModeControl({ a, busy, act }) {
                 }),
               e.target.value === "direct"
                 ? "TikTok account switched to Direct Post"
-                : "TikTok account switched to inbox drafts",
+                : e.target.value === "business"
+                  ? "TikTok account switched to Business API (public)"
+                  : "TikTok account switched to inbox drafts",
             )
           }
         >
           <option value="inbox">Inbox drafts (finish in TikTok)</option>
           <option value="direct">Direct Post</option>
+          <option value="business">Business API (public)</option>
         </select>
       </label>
       {pm.fallback && (
@@ -606,6 +673,31 @@ function TikTokModeControl({ a, busy, act }) {
         <div className="faint" style={{ marginTop: 3 }}>
           Until TikTok audits this app, Direct Post works only while the TikTok account is private,
           and posts are visible to the creator only.
+        </div>
+      )}
+      {pm.requested === "business" && (
+        <div style={{ marginTop: 3 }}>
+          {pm.mode === "business" && (
+            <div className="faint">
+              Approved posts publish publicly through the TikTok Accounts API.
+            </div>
+          )}
+          <button
+            className="btn sm"
+            style={{ marginTop: 3 }}
+            disabled={!!busy}
+            data-testid="tiktok-business-check"
+            onClick={() =>
+              act(
+                "bizcheck",
+                () => api(`/accounts/${a.id}/tiktok/business-check`, { method: "POST" }),
+                "Checked the TikTok Accounts API permissions",
+              )
+            }
+          >
+            Check permissions
+          </button>
+          <TikTokUrlProperty />
         </div>
       )}
     </div>

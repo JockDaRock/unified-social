@@ -137,6 +137,7 @@ export function createJobHandlers(svc) {
     noop: () => {},
     publish: async (payload) => svc.posts.publishVariant(payload.variantId),
     confirm_remote: async (payload) => svc.posts.confirmRemote(payload.variantId),
+    tiktok_publish_status: async (payload) => svc.posts.checkTikTokPublish(payload),
     sync_inbox: async (payload) => svc.inbox.syncAccount(payload.accountId),
     sync_metrics: async (payload) =>
       svc.analytics.syncAccount(payload.accountId, { postDays: payload.postDays }),

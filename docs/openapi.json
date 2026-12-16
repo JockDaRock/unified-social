@@ -1293,7 +1293,7 @@
         "tags": [
           "accounts"
         ],
-        "description": "`tiktokPostMode`: `inbox` (default; publishing uploads a draft to the creator's TikTok inbox) or `direct` (Direct Post to the profile). Direct needs the video.publish scope on the account's sign-in; without it publishing falls back to the inbox and the account's `tiktokPostMode.message` says why.",
+        "description": "`tiktokPostMode`: `inbox` (default; publishing uploads a draft to the creator's TikTok inbox) or `direct` (Direct Post to the profile; needs video.publish on the Login Kit sign-in) or `business` (public post through the TikTok Accounts API; needs a TikTok Accounts API connection with video.publish). A mode that isn't ready falls back to the inbox and the account's `tiktokPostMode.message` says why.",
         "requestBody": {
           "required": true,
           "content": {
@@ -1306,7 +1306,8 @@
                     "type": "string",
                     "enum": [
                       "inbox",
-                      "direct"
+                      "direct",
+                      "business"
                     ]
                   }
                 }
@@ -1395,11 +1396,11 @@
     },
     "/v1/accounts/{id}/tiktok/creator-info": {
       "get": {
-        "summary": "TikTok Direct Post creator info (calls TikTok)",
+        "summary": "TikTok creator info / post settings for Direct Post or Business API mode (calls TikTok)",
         "tags": [
           "accounts"
         ],
-        "description": "TikTok Query Creator Info for a Direct Post account: `nickname`, `username`, `avatarUrl` (expires after about 2 hours), `privacyLevelOptions` (the only valid `options.tiktok.privacyLevel` values; there is no default), `commentDisabled`/`duetDisabled`/`stitchDisabled` (settings the creator has turned off stay off) and `maxVideoPostDurationSec`. Needs the video.publish scope. TikTok allows 20 calls per minute per account.",
+        "description": "TikTok Query Creator Info for a Direct Post account: `nickname`, `username`, `avatarUrl` (expires after about 2 hours), `privacyLevelOptions` (the only valid `options.tiktok.privacyLevel` values; there is no default), `commentDisabled`/`duetDisabled`/`stitchDisabled` (settings the creator has turned off stay off) and `maxVideoPostDurationSec`. Needs the video.publish scope. TikTok allows 20 calls per minute per account. For an account in `business` mode this returns the Accounts API post settings (/business/video/settings/) in the same shape, with `source: \"business\"` (no privacy choice: Business API posts are public).",
         "parameters": [
           {
             "schema": {
@@ -1411,6 +1412,82 @@
             "required": true
           }
         ],
+        "responses": {
+          "200": {
+            "description": "Default Response"
+          }
+        }
+      }
+    },
+    "/v1/accounts/{id}/tiktok/business-check": {
+      "post": {
+        "summary": "Check the TikTok Accounts API grant's scopes (calls TikTok token_info)",
+        "tags": [
+          "accounts"
+        ],
+        "description": "Calls /tt_user/token_info/get/ and stores the scopes, so the `business` posting mode knows whether Video Publish (video.publish) was granted. Returns `{ scope, videoPublish, account }`.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "in": "path",
+            "name": "id",
+            "required": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response"
+          }
+        }
+      }
+    },
+    "/v1/tiktok-business/url-property": {
+      "post": {
+        "summary": "Add or check a TikTok URL property (the domain TikTok downloads videos from)",
+        "tags": [
+          "accounts"
+        ],
+        "description": "Owner only. `action: add` registers the domain (`propertyType: 1`, verified with a DNS TXT record holding the returned `signature`) or URL prefix (`propertyType: 2`, verified with a file named `fileName` containing `signature` under the prefix). `action: verify` asks TikTok to check it (`status` 1 = verified). Uses the TikTok for Business App ID and Secret.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "action",
+                  "url",
+                  "propertyType"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "action": {
+                    "type": "string",
+                    "enum": [
+                      "add",
+                      "verify"
+                    ]
+                  },
+                  "url": {
+                    "type": "string",
+                    "minLength": 4,
+                    "maxLength": 512
+                  },
+                  "propertyType": {
+                    "type": "integer",
+                    "enum": [
+                      1,
+                      2
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "Default Response"

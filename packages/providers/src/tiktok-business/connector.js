@@ -51,6 +51,13 @@ export const tiktokBusinessConnector = {
       help: "Comma-separated. Leave blank to request the default Accounts API scopes. Only change this if the portal-generated authorize URL uses a different list.",
     },
     {
+      key: "videoPublish",
+      label: "Video Publish",
+      extra: true,
+      options: ["on", "off"],
+      help: "On (default): also ask for video.publish so TikTok accounts can be switched to Business API (public) publishing. Turn off only if your app doesn't have TikTok Accounts → Video Publish and TikTok shows a scope error.",
+    },
+    {
       key: "authorizeUrl",
       label: "Authorize URL base (optional)",
       extra: true,

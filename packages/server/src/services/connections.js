@@ -1,5 +1,11 @@
 import crypto from "node:crypto";
-import { createPkcePair, randomState, getProvider, tiktokDirect } from "@unified-social/providers";
+import {
+  createPkcePair,
+  randomState,
+  getProvider,
+  tiktokDirect,
+  tiktokBusinessPublish,
+} from "@unified-social/providers";
 import { badRequest, conflict, notFound, HttpError } from "./http-errors.js";
 
 const STATE_TTL_MS = 10 * 60_000;
@@ -546,6 +552,13 @@ export function createConnectionsService({
     return live(byId) ? byId : null;
   }
 
+  /** Scopes of a usable Accounts API grant ("" when none were recorded), or null when there is none. */
+  function businessScopesOf(accountId) {
+    const row = apiTokenRow(accountId, "tiktok_business");
+    if (!row?.token_ref || row.status === "needs_reauth") return null;
+    return row.scopes ?? "";
+  }
+
   function hasBusinessTokens(accountId) {
     const row = apiTokenRow(accountId, "tiktok_business");
     return Boolean(row?.token_ref && row.status !== "needs_reauth");
@@ -766,12 +779,15 @@ export function createConnectionsService({
         ? {
             tiktokBusinessApi: hasBusinessTokens(r.id) || Boolean(config?.tiktok?.businessApi),
             tiktokBusinessStatus: apiTokenRow(r.id, "tiktok_business")?.status ?? null,
-            // Posting mode: inbox (default) or direct (needs video.publish; else falls back to inbox).
+            // Posting mode: inbox (default), direct (Login Kit video.publish) or business (Accounts
+            // API video.publish); a mode that isn't ready falls back to inbox with a reason.
             tiktokPostMode: tiktokDirect.resolvePostMode({
               meta: JSON.parse(r.meta || "{}"),
               scopes: r.scopes,
+              businessScopes: businessScopesOf(r.id),
             }),
             tiktokDirectScope: tiktokDirect.hasPublishScope(r.scopes),
+            tiktokBusinessScopes: businessScopesOf(r.id),
           }
         : {}),
       lastSyncAt: r.last_sync_at,
@@ -927,6 +943,48 @@ export function createConnectionsService({
     return { accountId: r.id, ...info };
   }
 
+  /**
+   * Ask TikTok which scopes the Accounts API token really has (/tt_user/token_info/get/) and
+   * store them, so the Business API posting mode knows whether Video Publish was granted.
+   */
+  async function tiktokBusinessCheck(accountId, workspaceId) {
+    const r = accountInWorkspace(accountId, workspaceId);
+    if (r.platform !== "tiktok") throw badRequest("This check is for TikTok accounts only");
+    const ac = accountContext(r.id);
+    if (!ac.businessTokens?.accessToken || !ac.businessApp)
+      throw badRequest(
+        "This TikTok account isn't connected to the TikTok Accounts API. Connect it under Setup → TikTok Accounts API.",
+      );
+    const info = await tiktokBusinessPublish.tokenInfo({
+      app: ac.businessApp,
+      tokens: ac.businessTokens,
+      http,
+    });
+    db.prepare(
+      "UPDATE account_api_tokens SET scopes = ?, updated_at = ? WHERE account_id = ? AND kind = 'tiktok_business'",
+    ).run(info.scope, iso(now()), r.id);
+    audit("account.tiktok_business_scopes", `account:${r.id}`, { scope: info.scope });
+    return {
+      scope: info.scope,
+      videoPublish: tiktokBusinessPublish.hasVideoPublish(info.scope),
+      account: publicAccount(getAccountRow(r.id), workspaceId),
+    };
+  }
+
+  /**
+   * Add or check a URL property (the domain TikTok downloads videos from) with the TikTok for
+   * Business app's id and secret. Owner-triggered; nothing is published.
+   */
+  async function tiktokUrlProperty({ action, url, propertyType }) {
+    if (!connectors.has("tiktok_business")) throw badRequest("TikTok Accounts API isn't available");
+    const app = apps.getApp("tiktok_business");
+    if (!app?.clientId || !app?.clientSecret)
+      throw badRequest(
+        "Save the TikTok for Business App ID and Secret in Setup → TikTok Accounts API first.",
+      );
+    return tiktokBusinessPublish.urlProperty({ app, http, action, url, propertyType });
+  }
+
   /** Everything an adapter needs to act for one account. */
   function accountContext(accountId) {
     const r = getAccountRow(accountId);
@@ -937,7 +995,11 @@ export function createConnectionsService({
     return {
       connector: c,
       app,
-      account: { ...publicAccount(r), syncState: JSON.parse(r.sync_state || "{}") },
+      account: {
+        ...publicAccount(r),
+        syncState: JSON.parse(r.sync_state || "{}"),
+        businessScopes: r.platform === "tiktok" ? businessScopesOf(r.id) : null,
+      },
       tokens: tokensOf(r),
       http,
       spend: spendFor(r.platform, accountId),
@@ -1195,6 +1257,9 @@ export function createConnectionsService({
     accountContext,
     updateAccountSettings,
     tiktokCreatorInfo,
+    tiktokBusinessCheck,
+    tiktokUrlProperty,
+    businessScopesOf,
     saveTokens,
     saveSyncState,
     markError,

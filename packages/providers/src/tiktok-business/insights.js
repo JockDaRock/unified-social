@@ -41,7 +41,7 @@ const VIDEO_FIELDS = [
 
 const day = (d) => new Date(d).toISOString().slice(0, 10);
 
-function businessIdOf(ac) {
+export function businessIdOf(ac) {
   return ac.businessTokens?.openId || ac.account?.meta?.businessOpenId || ac.account?.externalId;
 }
 

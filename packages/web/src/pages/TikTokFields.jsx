@@ -6,6 +6,7 @@ import {
   TT_BRANDED_PRIVATE_HINT,
   TT_DISCLOSURE_HINT,
   TT_MUSIC_URL,
+  TT_BIZ_PUBLIC_NOTE,
   TT_PROCESSING_NOTE,
   commercialLabel,
   declaration,
@@ -83,9 +84,111 @@ function Check({ label, checked, onChange, disabled, title, testid }) {
  * greyed out when the creator turned them off), commercial content disclosure, an AI label,
  * a duration check and the processing note (Content Sharing Guidelines).
  */
+
+/** Business API (public) mode: interaction toggles and content disclosure, no privacy choice. */
+function BusinessFields({ tt, set, creatorState, media, ro }) {
+  const { creator, error, loading } = creatorState ?? {};
+  const dur = durationIssue(media, creator);
+  const toggle = (key, disabledKey, label) => {
+    const off = creator?.[disabledKey] === true;
+    return (
+      <label className="row" style={{ gap: 6, opacity: off ? 0.5 : 1 }} key={key}>
+        <input
+          type="checkbox"
+          data-testid={"tt-biz-" + key}
+          checked={!off && tt[key] === true}
+          disabled={ro || off}
+          onChange={(e) => set({ [key]: e.target.checked })}
+        />
+        {label}
+        {off && <span className="faint"> (turned off on this account)</span>}
+      </label>
+    );
+  };
+  return (
+    <div className="yt-fields" data-testid="tiktok-fields">
+      <div className="flbl">TikTok · Business API (public)</div>
+      {loading && <div className="faint">Loading the TikTok account…</div>}
+      {error && (
+        <div className="notice bad" style={{ margin: "6px 0 0" }} data-testid="tt-creator-error">
+          <Icon n="alert" />
+          <div>TikTok can't post to this account right now: {error}</div>
+        </div>
+      )}
+      {creator && (
+        <div className="row" style={{ gap: 8, marginTop: 6 }} data-testid="tt-creator">
+          {creator.avatarUrl && (
+            <img
+              src={creator.avatarUrl}
+              alt=""
+              width={24}
+              height={24}
+              style={{ borderRadius: 12 }}
+            />
+          )}
+          <span>{creator.nickname || creator.username}</span>
+          {creator.username && <span className="faint">@{creator.username}</span>}
+        </div>
+      )}
+      <div className="faint" style={{ fontSize: 12, marginTop: 6 }} data-testid="tt-biz-note">
+        {TT_BIZ_PUBLIC_NOTE}
+      </div>
+      <div className="flbl" style={{ marginTop: 8 }}>
+        Allow viewers to
+      </div>
+      <div className="row" style={{ gap: 14, flexWrap: "wrap" }}>
+        {toggle("allowComment", "commentDisabled", "Comment")}
+        {toggle("allowDuet", "duetDisabled", "Duet")}
+        {toggle("allowStitch", "stitchDisabled", "Stitch")}
+      </div>
+      <div className="flbl" style={{ marginTop: 8 }}>
+        Content disclosure
+      </div>
+      <label className="row" style={{ gap: 6 }}>
+        <input
+          type="checkbox"
+          data-testid="tt-biz-yourBrand"
+          checked={tt.yourBrand === true}
+          disabled={ro}
+          onChange={(e) => set({ yourBrand: e.target.checked })}
+        />
+        Promotional content (promotes your own brand)
+      </label>
+      <label className="row" style={{ gap: 6 }}>
+        <input
+          type="checkbox"
+          data-testid="tt-biz-brandedContent"
+          checked={tt.brandedContent === true}
+          disabled={ro}
+          onChange={(e) => set({ brandedContent: e.target.checked })}
+        />
+        Paid partnership (branded content for a third party)
+      </label>
+      <label className="row" style={{ gap: 6 }}>
+        <input
+          type="checkbox"
+          data-testid="tt-biz-isAigc"
+          checked={tt.isAigc === true}
+          disabled={ro}
+          onChange={(e) => set({ isAigc: e.target.checked })}
+        />
+        AI-generated content
+      </label>
+      {dur && (
+        <div className="notice bad" style={{ margin: "6px 0 0" }} data-testid="tt-duration">
+          <Icon n="alert" />
+          <div>{dur}</div>
+        </div>
+      )}
+    </div>
+  );
+}
+
 export function TikTokFields({ tt, setTt, account, creatorState, media, ro, demo }) {
   const mode = postModeOf(account);
   const set = (patch) => setTt({ ...tt, ...patch });
+  if (!demo && mode.mode === "business")
+    return <BusinessFields tt={tt} set={set} creatorState={creatorState} media={media} ro={ro} />;
   if (demo || mode.mode !== "direct")
     return (
       <div className="yt-fields" data-testid="tiktok-fields">
