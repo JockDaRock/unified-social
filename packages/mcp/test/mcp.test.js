@@ -32,6 +32,7 @@ describe("mcp", () => {
       "get_influencer",
       "get_post",
       "get_post_thread",
+      "get_tiktok_creator_info",
       "get_trend_suggestions",
       "get_trends",
       "get_usage",

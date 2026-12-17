@@ -1,5 +1,5 @@
 import crypto from "node:crypto";
-import { createPkcePair, randomState } from "@unified-social/providers";
+import { createPkcePair, randomState, getProvider, tiktokDirect } from "@unified-social/providers";
 import { badRequest, conflict, notFound, HttpError } from "./http-errors.js";
 
 const STATE_TTL_MS = 10 * 60_000;
@@ -766,6 +766,12 @@ export function createConnectionsService({
         ? {
             tiktokBusinessApi: hasBusinessTokens(r.id) || Boolean(config?.tiktok?.businessApi),
             tiktokBusinessStatus: apiTokenRow(r.id, "tiktok_business")?.status ?? null,
+            // Posting mode: inbox (default) or direct (needs video.publish; else falls back to inbox).
+            tiktokPostMode: tiktokDirect.resolvePostMode({
+              meta: JSON.parse(r.meta || "{}"),
+              scopes: r.scopes,
+            }),
+            tiktokDirectScope: tiktokDirect.hasPublishScope(r.scopes),
           }
         : {}),
       lastSyncAt: r.last_sync_at,
@@ -883,6 +889,42 @@ export function createConnectionsService({
       hint =
         "Reconnect this account. If this keeps happening about every 7 days, the Google OAuth app is probably still in Testing, where Google expires refresh tokens after 7 days: publish it (Google Auth Platform > Audience > Publish app), then reconnect once.";
     return `${base.replace(/\.?$/, ".")} ${hint}`;
+  }
+
+  /** An account in this workspace (home or shared in), else 404. */
+  function accountInWorkspace(accountId, workspaceId) {
+    const r = getAccountRow(accountId);
+    if (workspaceId != null && !isMember(r.id, workspaceId))
+      throw notFound(`Account ${accountId} not found`);
+    return r;
+  }
+
+  /**
+   * Per-account settings. Today: tiktokPostMode ("inbox" | "direct"), stored in meta so it
+   * survives reconnects. Direct without the video.publish scope is saved, but publishing falls
+   * back to the inbox and the account shows why (publicAccount().tiktokPostMode).
+   */
+  function updateAccountSettings(accountId, workspaceId, settings = {}) {
+    const r = accountInWorkspace(accountId, workspaceId);
+    const meta = JSON.parse(r.meta || "{}");
+    if (settings.tiktokPostMode !== undefined) {
+      if (r.platform !== "tiktok")
+        throw badRequest("tiktokPostMode applies to TikTok accounts only");
+      if (!tiktokDirect.TT_POST_MODES.includes(settings.tiktokPostMode))
+        throw badRequest(`tiktokPostMode must be one of ${tiktokDirect.TT_POST_MODES.join(", ")}`);
+      meta.tiktokPostMode = settings.tiktokPostMode;
+    }
+    db.prepare("UPDATE social_accounts SET meta = ? WHERE id = ?").run(JSON.stringify(meta), r.id);
+    return publicAccount(getAccountRow(r.id), workspaceId);
+  }
+
+  /** TikTok Query Creator Info for the Direct Post editor (one call to TikTok; 20/min per token). */
+  async function tiktokCreatorInfo(accountId, workspaceId) {
+    const r = accountInWorkspace(accountId, workspaceId);
+    if (r.platform !== "tiktok") throw badRequest("Creator info is for TikTok accounts only");
+    const adapter = getProvider("tiktok");
+    const info = await adapter.creatorInfo(accountContext(r.id));
+    return { accountId: r.id, ...info };
   }
 
   /** Everything an adapter needs to act for one account. */
@@ -1151,6 +1193,8 @@ export function createConnectionsService({
     memberships,
     getAccountRow,
     accountContext,
+    updateAccountSettings,
+    tiktokCreatorInfo,
     saveTokens,
     saveSyncState,
     markError,

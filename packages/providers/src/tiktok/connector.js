@@ -31,6 +31,13 @@ export const tiktokConnector = {
       required: true,
       help: "Required for the token exchange",
     },
+    {
+      key: "directPost",
+      label: "Direct Post",
+      extra: true,
+      options: ["off", "on"],
+      help: "On: also request the video.publish scope so accounts can be switched to Direct Post (turn on Direct Post for the app in the TikTok developer portal first, then reconnect). Off: inbox drafts only.",
+    },
   ],
   guide: tiktokGuide,
   validateApp({ clientId, hasSecret }) {

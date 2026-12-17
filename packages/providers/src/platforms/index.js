@@ -124,13 +124,16 @@ export const tiktok = {
     name: "TikTok",
     capabilities: ["publish", "private_draft", "analytics"],
     notes:
-      "Your own Desktop Login Kit app. Publishing sends a draft to the TikTok inbox (finish in the TikTok app). Display API video metrics are shown in Analytics. Business Accounts API comments and insights stay behind a feature flag until you have access.",
+      "Your own Desktop Login Kit app. Publishing sends a draft to the TikTok inbox (finish in the TikTok app), or posts directly when the account is switched to Direct Post and has the video.publish scope. Display API video metrics are shown in Analytics. Business Accounts API comments and insights stay behind a feature flag until you have access.",
   }),
   implemented: true,
   connector: "tiktok",
   validate: tt.validate,
+  // Direct Post checks depend on the account's current posting mode and scopes.
+  revalidateOnRead: true,
   canNativeSchedule: tt.canNativeSchedule,
   publish: tt.publish,
+  creatorInfo: tt.creatorInfo,
   listOwnPosts: tt.listOwnPosts,
   fetchInbox: tt.fetchInbox,
   reply: tt.reply,

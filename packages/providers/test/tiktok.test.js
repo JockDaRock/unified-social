@@ -107,7 +107,13 @@ describe("TikTok inbox upload and Display API (mocked HTTP)", () => {
       text: "Draft caption",
       media: [{ type: "video", path: file, mimeType: "video/mp4" }],
     });
-    expect(out).toEqual({ externalId: "pub_1", url: null, status: "inbox" });
+    expect(out).toEqual({
+      externalId: "pub_1",
+      publishId: "pub_1",
+      url: null,
+      status: "inbox",
+      mode: "inbox",
+    });
     const init = http.calls[0].json.source_info;
     expect(init.source).toBe("FILE_UPLOAD");
     expect(init.video_size).toBe(size);

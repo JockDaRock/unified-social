@@ -56,7 +56,7 @@ export function planChunks(size) {
   return { chunkSize, total, chunks };
 }
 
-function videoFile(item) {
+export function videoFile(item) {
   if (item.path) {
     const info = localStat(item);
     return {
@@ -77,18 +77,11 @@ function videoFile(item) {
  */
 export async function chunkedInboxUpload(tt, { item }) {
   const file = videoFile(item);
-  const { chunkSize, total, chunks } = planChunks(file.size);
+  const plan = planChunks(file.size);
   const init = await tt.api("/v2/post/publish/inbox/video/init/", {
     method: "POST",
     headers: { "content-type": "application/json" },
-    json: {
-      source_info: {
-        source: "FILE_UPLOAD",
-        video_size: file.size,
-        chunk_size: chunkSize,
-        total_chunk_count: total,
-      },
-    },
+    json: { source_info: sourceInfoFor(file, plan) },
   });
   const data = init.data?.data ?? init.data ?? {};
   const uploadUrl = data.upload_url;
@@ -98,7 +91,26 @@ export async function chunkedInboxUpload(tt, { item }) {
       provider: "tiktok",
       kind: "server",
     });
-  for (const { offset: off, length: len } of chunks) {
+  await uploadChunks(tt, { uploadUrl, file, plan });
+  return { publishId };
+}
+
+/** FILE_UPLOAD source_info for a file and its chunk plan (same for inbox and Direct Post). */
+export function sourceInfoFor(file, plan = planChunks(file.size)) {
+  return {
+    source: "FILE_UPLOAD",
+    video_size: file.size,
+    chunk_size: plan.chunkSize,
+    total_chunk_count: plan.total,
+  };
+}
+
+/**
+ * PUT each planned chunk to the upload_url, in order (Send a Video File to TikTok).
+ * https://developers.tiktok.com/doc/content-posting-api-reference-send-video-file
+ */
+export async function uploadChunks(tt, { uploadUrl, file, plan = planChunks(file.size) }) {
+  for (const { offset: off, length: len } of plan.chunks) {
     const chunk = file.slice(off, len);
     const end = off + chunk.length - 1;
     await tt.request({
@@ -112,5 +124,4 @@ export async function chunkedInboxUpload(tt, { item }) {
       body: chunk,
     });
   }
-  return { publishId };
 }

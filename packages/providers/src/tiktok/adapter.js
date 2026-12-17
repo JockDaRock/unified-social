@@ -1,11 +1,21 @@
 /**
- * TikTok: Display API analytics + Content Posting upload-to-inbox (Login Kit).
+ * TikTok: Display API analytics + Content Posting (Login Kit): upload-to-inbox by default, or
+ * Direct Post (video.publish) when the account's posting mode is "direct" (see direct.js).
  * Comments and official insights use the TikTok Accounts API when a Business
  * app is connected (tokens on ac.businessTokens).
  */
 import { ProviderError } from "../lib/http.js";
 import { createTikTokClient } from "./client.js";
 import { chunkedInboxUpload } from "./upload.js";
+import {
+  directPostVideo,
+  hasPublishScope,
+  queryCreatorInfo,
+  resolvePostMode,
+  validateDirect,
+  TT_NO_SCOPE_MESSAGE,
+  TT_TITLE_MAX,
+} from "./direct.js";
 import {
   listBusinessComments,
   replyToBusinessComment,
@@ -23,31 +33,58 @@ export function businessEnabled(ac) {
   return false;
 }
 
-export function validate(variant) {
+/**
+ * @param {object} variant
+ * @param {{ account?: { meta?: any, scopes?: string|null } }} [ctx] the target account, so the
+ *   Direct Post checks run only for accounts that will really post directly
+ */
+export function validate(variant, ctx = {}) {
   const errors = [];
   const videos = (variant.media ?? []).filter((m) => m.type === "video" && !m.missing);
   if (videos.length !== 1) errors.push("TikTok posts need exactly one video.");
+  const direct = resolvePostMode(ctx.account).mode === "direct";
+  if (direct) return [...errors, ...validateDirect(variant)];
   const text = String(variant.text ?? "");
   if (text.length > CAPTION_MAX)
     errors.push(`TikTok captions can be at most ${CAPTION_MAX} characters.`);
   return errors;
 }
 
+export { TT_TITLE_MAX };
+
+/**
+ * Query Creator Info for the Direct Post editor (nickname, avatar, privacy options, interaction
+ * settings, max duration). Needs the video.publish scope.
+ */
+export async function creatorInfo(ac) {
+  if (!hasPublishScope(ac.account?.scopes))
+    throw new ProviderError(TT_NO_SCOPE_MESSAGE, { provider: PROVIDER, kind: "permission" });
+  return queryCreatorInfo(createTikTokClient(ac));
+}
+
 export function canNativeSchedule() {
   return false;
 }
 
-export async function publish(ac, variant) {
-  const errors = validate(variant);
+export async function publish(ac, variant, opts = {}) {
+  const mode = resolvePostMode(ac.account);
+  const errors = validate(variant, { account: ac.account });
   if (errors.length)
     throw new ProviderError(errors.join(" "), { provider: PROVIDER, kind: "invalid" });
   const video = (variant.media ?? []).find((m) => m.type === "video");
   const tt = createTikTokClient(ac);
+  if (mode.mode === "direct") {
+    const out = await directPostVideo(tt, variant, video, { sleep: opts.sleep });
+    return { ...out, mode: "direct" };
+  }
   const uploaded = await chunkedInboxUpload(tt, { item: video });
   return {
     externalId: uploaded.publishId,
+    publishId: uploaded.publishId,
     url: null,
     status: "inbox",
+    mode: "inbox",
+    ...(mode.fallback ? { note: mode.message } : {}),
   };
 }
 

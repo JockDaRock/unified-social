@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { CANCEL_JOB_SET, scheduleJob } from "@unified-social/jobs";
-import { getProvider } from "@unified-social/providers";
+import { getProvider, tiktokDirect } from "@unified-social/providers";
 import { badRequest, notFound, conflict, HttpError } from "./http-errors.js";
 import { missingText, storedContent } from "@unified-social/core/post-text";
 
@@ -63,9 +63,19 @@ export function originOf(principal) {
 
 export function createPostsService({ db, connections, audit, now, sleep, media, publicMedia }) {
   /** What adapters' validate() may need to know beyond the variant itself. */
-  const validateCtx = (connector) => ({
+  const validateCtx = (connector, account) => ({
     publicMedia: publicMedia ? publicMedia.available() : false,
     connector: connector ?? null,
+    // The target account's meta (e.g. TikTok posting mode) and granted scopes.
+    account: account
+      ? {
+          meta:
+            typeof account.meta === "string"
+              ? JSON.parse(account.meta || "{}")
+              : (account.meta ?? {}),
+          scopes: account.scopes ?? null,
+        }
+      : null,
   });
   const ownerId = () => db.prepare("SELECT id FROM users WHERE is_owner = 1").pluck().get() ?? null;
   /** who(), with an owner principal that carries no user id (internal callers) mapped to the owner. */
@@ -118,7 +128,7 @@ export function createPostsService({ db, connections, audit, now, sleep, media, 
   function variantsOf(postId) {
     return db
       .prepare(
-        `SELECT v.*, a.platform, a.handle, a.display_name, a.connector FROM post_variants v JOIN social_accounts a ON a.id = v.account_id WHERE v.post_id = ? ORDER BY v.id`,
+        `SELECT v.*, a.platform, a.handle, a.display_name, a.connector, a.meta AS account_meta, a.scopes AS account_scopes FROM post_variants v JOIN social_accounts a ON a.id = v.account_id WHERE v.post_id = ? ORDER BY v.id`,
       )
       .all(postId)
       .map((v) => ({
@@ -135,6 +145,14 @@ export function createPostsService({ db, connections, audit, now, sleep, media, 
         ],
         status: v.status,
         lastError: v.last_error,
+        ...(v.platform === "tiktok"
+          ? {
+              tiktokPostMode: tiktokDirect.resolvePostMode({
+                meta: JSON.parse(v.account_meta || "{}"),
+                scopes: v.account_scopes,
+              }),
+            }
+          : {}),
         publication:
           db
             .prepare("SELECT * FROM publications WHERE variant_id = ? ORDER BY id DESC")
@@ -153,7 +171,7 @@ export function createPostsService({ db, connections, audit, now, sleep, media, 
     const media = annotateMedia(resolveMedia(JSON.parse(v.media)));
     return adapter.validate(
       withOptions({ text: v.text, link: options.link, media }, options),
-      validateCtx(v.connector),
+      validateCtx(v.connector, { meta: v.account_meta, scopes: v.account_scopes }),
     );
   }
 
@@ -285,6 +303,9 @@ export function createPostsService({ db, connections, audit, now, sleep, media, 
     "shorts",
     "thumbnailMediaId",
     "notifySubscribers",
+    // TikTok Direct Post settings: { privacyLevel, allowComment, allowDuet, allowStitch,
+    // commercialContent, yourBrand, brandedContent, isAigc } (providers/src/tiktok/direct.js)
+    "tiktok",
   ];
   function collectOptions(v) {
     const options = {
@@ -325,7 +346,7 @@ export function createPostsService({ db, connections, audit, now, sleep, media, 
       ...(adapter?.validate
         ? adapter.validate(
             withOptions({ ...variant, media: resolved }, options),
-            validateCtx(acc.connector),
+            validateCtx(acc.connector, acc),
           )
         : []),
     ];
@@ -968,6 +989,10 @@ export function createPostsService({ db, connections, audit, now, sleep, media, 
           platform: ac.account.platform,
           externalId: out.externalId,
           url: out.url,
+          ...(out.publishId ? { publishId: out.publishId } : {}),
+          ...(out.mode ? { mode: out.mode } : {}),
+          ...(out.tiktokStatus ? { platformStatus: out.tiktokStatus } : {}),
+          ...(out.note ? { note: out.note } : {}),
         },
       });
       published = true;
