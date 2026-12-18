@@ -151,13 +151,21 @@ export function createAnalyticsService({
 
   /**
    * Lifetime insights for the account's recently published posts, for adapters that read them per
-   * publication (Meta). Never throws: a failure is returned as a note so the account-level
-   * metrics of the same sync are still stored.
+   * publication (Meta, YouTube). An adapter may widen the window with
+   * postMetricsWindow: { days, max } (null = no limit). Never throws: a failure is returned as a
+   * note so the account-level metrics of the same sync are still stored.
    */
   async function readPostMetrics(ac, adapter, accountId, { postDays } = {}) {
     if (!adapter.fetchPostMetrics) return null;
     const t = now();
-    const days = Number(postDays) > 0 ? Number(postDays) : POST_METRICS.days;
+    const win = adapter.postMetricsWindow ?? {};
+    const days =
+      Number(postDays) > 0
+        ? Number(postDays)
+        : win.days === undefined
+          ? POST_METRICS.days
+          : win.days;
+    const max = win.max === undefined ? POST_METRICS.max : (win.max ?? -1);
     const pubs = db
       .prepare(
         `SELECT p.id, p.external_post_id AS externalId FROM publications p JOIN post_variants v ON v.id = p.variant_id
@@ -167,9 +175,9 @@ export function createAnalyticsService({
       )
       .all(
         accountId,
-        new Date(t.getTime() - days * DAY_MS).toISOString(),
+        days == null ? "" : new Date(t.getTime() - days * DAY_MS).toISOString(),
         t.toISOString(),
-        POST_METRICS.max,
+        max,
       );
     if (!pubs.length) return { pubs, snapshots: [], read: 0, failed: [] };
     try {
@@ -747,7 +755,7 @@ export function createAnalyticsService({
       .prepare(
         `SELECT p.id AS publicationId, v.post_id AS postId, v.text, a.platform, p.url, MAX(m.value) AS views
          FROM metric_snapshots m JOIN publications p ON p.id = m.target_id JOIN post_variants v ON v.id = p.variant_id JOIN social_accounts a ON a.id = v.account_id
-         WHERE m.target_type = 'post' AND m.metric IN ('impression_count','views','reach','post_media_view','impressions') AND p.published_at > ?
+         WHERE m.target_type = 'post' AND m.metric IN ('impression_count','views','reach','post_media_view','impressions','view_count') AND p.published_at > ?
            AND v.post_id IN (SELECT id FROM posts WHERE workspace_id = ? AND deleted_at IS NULL)
          GROUP BY p.id ORDER BY views DESC LIMIT 5`,
       )

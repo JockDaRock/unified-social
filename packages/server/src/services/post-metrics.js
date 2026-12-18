@@ -2,13 +2,19 @@
  * Post-level performance from the stored metric snapshots (normalized names per platform), shared
  * by campaign analytics and Analytics > By user so both count a post the same way.
  *  - views: impressions where the platform reports them (X impression_count, LinkedIn
- *    impressions), views for Meta / TikTok / YouTube.
+ *    impressions), views for Meta / TikTok / YouTube (YouTube: view_count).
  *  - engagements: the platform's single total when it reports one, otherwise the sum of the parts.
  * Each value is the publication's latest synced lifetime count; null when nothing is synced yet.
  */
 
 /** Post-level metric names (latest lifetime value per publication) that count as views. */
-export const VIEW_METRICS = ["impression_count", "views", "impressions", "post_media_view"];
+export const VIEW_METRICS = [
+  "impression_count",
+  "views",
+  "impressions",
+  "post_media_view",
+  "view_count",
+];
 /** Single "total engagement" metrics; when none is reported the parts below are summed. */
 export const ENG_TOTAL = ["total_interactions", "engagements", "post_engagements"];
 export const ENG_PARTS = [
@@ -20,6 +26,7 @@ export const ENG_PARTS = [
   "comments",
   "shares",
   "saved",
+  "comment_count",
 ];
 
 /** engagements ÷ views × 100, or null when it can't be computed. */
