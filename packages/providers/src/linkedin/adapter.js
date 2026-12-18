@@ -1,6 +1,9 @@
 import { ProviderError } from "../lib/http.js";
 import { mimeOf, readLocal } from "../lib/media.js";
 import { CMA_HINT, createLinkedInClient, encKey, list, raw, splitScopes } from "./client.js";
+import { commentMessage, toLittleTextWithMentions } from "./mentions.js";
+
+export { parsePageRef, lookupOrganization } from "./mentions.js";
 
 /**
  * LinkedIn adapter (profiles and Pages). Checked 2026-10-23 against:
@@ -302,7 +305,11 @@ export async function publish(ac, variant, opts = {}) {
   }
   const body = {
     author,
-    commentary: toLittleText(variant.text ?? ""),
+    commentary: toLittleTextWithMentions(
+      variant.text ?? "",
+      variant.mentions ?? variant.options?.mentions,
+      toLittleText,
+    ),
     visibility: "PUBLIC",
     distribution: {
       feedDistribution: "MAIN_FEED",
@@ -521,7 +528,7 @@ export async function fetchInbox(
 }
 
 /** Comment as the Page: on a post, or nested under a comment (one level, like LinkedIn). */
-export async function reply(ac, item, text) {
+export async function reply(ac, item, text, opts = {}) {
   if (kindOf(ac) !== "organization")
     throw fail("Replies are sent as a Page; personal profiles have no Inbox on LinkedIn.");
   if (!can(ac, "reply"))
@@ -545,7 +552,7 @@ export async function reply(ac, item, text) {
     json: {
       actor: authorOf(ac),
       object,
-      message: { text: String(text) },
+      message: commentMessage(text, opts?.mentions),
       ...(parent ? { parentComment: parent } : {}),
     },
     operation: "comments.create",

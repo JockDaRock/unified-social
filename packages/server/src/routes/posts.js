@@ -44,6 +44,25 @@ const variantSchema = {
     text: { type: "string", maxLength: 10000, description: "Defaults to the post content" },
     link: { type: ["string", "null"], maxLength: 2000, description: "Facebook link posts" },
     media: { type: "array", maxItems: 20, items: mediaSchema },
+    mentions: {
+      type: "array",
+      maxItems: 20,
+      description:
+        "LinkedIn Page mentions in this text. Each: { urn (from GET /v1/linkedin/mentions/lookup), text (the Page name or @ + name as written in the text; default @ + name), name (optional, must be the exact Page name), start (optional UTF-16 offset) }. Omit to keep stored mentions (any whose text no longer appears is dropped and listed in droppedMentions); [] removes them. LinkedIn only.",
+      items: {
+        type: "object",
+        required: ["urn"],
+        additionalProperties: false,
+        properties: {
+          urn: { type: "string", maxLength: 100 },
+          text: { type: "string", maxLength: 300 },
+          name: { type: "string", maxLength: 300 },
+          start: { type: "integer", minimum: 0 },
+          type: { type: "string", maxLength: 30 },
+          length: { type: "integer", minimum: 0 },
+        },
+      },
+    },
     nativeSchedule: {
       type: "boolean",
       description: "Facebook / YouTube: use native scheduling when possible (default true)",

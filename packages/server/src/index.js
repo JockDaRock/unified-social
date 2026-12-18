@@ -38,6 +38,7 @@ import { workspaceRoutes } from "./routes/workspaces.js";
 import { networkRoutes } from "./routes/network.js";
 import { mediaRoutes } from "./routes/media.js";
 import { userRoutes } from "./routes/users.js";
+import { mentionRoutes } from "./routes/mentions.js";
 import { publicMediaRoutes } from "./routes/public-media.js";
 import { localTls, startHttpsRedirectListener } from "./local-tls.js";
 import { standbyFetch } from "./standby.js";
@@ -564,6 +565,7 @@ export async function buildServer({
       await networkRoutes(v1, deps);
       await mediaRoutes(v1, deps);
       await userRoutes(v1, deps);
+      await mentionRoutes(v1, deps);
       if (extraRoutes) await extraRoutes(v1, deps);
       v1.get("/openapi.json", { schema: { hide: true } }, async () => app.swagger());
     },

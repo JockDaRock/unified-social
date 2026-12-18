@@ -478,7 +478,7 @@ describe("network mode end to end (real listeners)", () => {
       }),
     );
     const { tools } = await client.listTools();
-    expect(tools).toHaveLength(39);
+    expect(tools).toHaveLength(40);
     const ws = await client.callTool({ name: "list_workspaces", arguments: {} });
     const listed = JSON.parse(ws.content[0].text);
     expect(listed.map((w) => w.name)).toEqual(["Default"]);

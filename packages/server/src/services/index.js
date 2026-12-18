@@ -13,6 +13,7 @@ import { createPostsService } from "./posts.js";
 import { createCampaignsService } from "./campaigns.js";
 import { createUserAnalyticsService } from "./user-analytics.js";
 import { createInboxService } from "./inbox.js";
+import { createMentionsService } from "./mentions.js";
 import { createAnalyticsService } from "./analytics.js";
 import { createSyncScheduler, createJobHandlers } from "./sync.js";
 import { createScheduleWatch } from "./schedule-watch.js";
@@ -163,6 +164,7 @@ export function createServices({
     publicOrigin,
     internetState: () => internet?.state ?? null,
   });
+  const mentions = createMentionsService({ db, connections, now });
   const posts = createPostsService({
     db,
     connections,
@@ -171,15 +173,17 @@ export function createServices({
     sleep: sleepFn,
     media,
     publicMedia,
+    mentions,
   });
   const campaigns = createCampaignsService({ db, audit: auditFn, now });
-  const inbox = createInboxService({ db, connections, audit: auditFn, now });
+  const inbox = createInboxService({ db, connections, audit: auditFn, now, mentions });
   const analytics = createAnalyticsService({ db, connections, audit: auditFn, now });
   const assist = createAssistService({
     db,
     ai,
     posts,
     inbox,
+    mentions,
     analytics,
     connections,
     audit: auditFn,
@@ -251,6 +255,7 @@ export function createServices({
     posts,
     campaigns,
     inbox,
+    mentions,
     analytics,
     userAnalytics,
     assist,

@@ -31,6 +31,7 @@ import {
   textProblems,
 } from "../lib/post-text.js";
 import { CampaignPicker } from "../ui/campaigns.jsx";
+import { MentionTextArea, liveMentions } from "../ui/mentions.jsx";
 import { MediaImg, MissingMedia } from "../ui/media.jsx";
 import {
   ACCEPT,
@@ -126,6 +127,11 @@ export function PostModal({ demo, card, post, onClose }) {
     const per = {};
     for (const v of post?.variants ?? [])
       if (v.text && v.text !== post.content) per[v.platform] = v.text;
+    // LinkedIn Page mentions: kept with the text they belong to (the LinkedIn-only version, or
+    // the text for all platforms when LinkedIn uses it).
+    const liVar = (post?.variants ?? []).find((v) => v.platform === "linkedin");
+    const liMentions = liVar?.mentions ?? [];
+    const liCustom = liVar && per.linkedin != null;
     // Real posts target specific accounts (a workspace can have several per platform). New posts
     // start with the first connected account of each platform; the chips below add the others.
     const firstPer = PK.map(
@@ -159,6 +165,8 @@ export function PostModal({ demo, card, post, onClose }) {
         ...DEFAULT_YT,
       },
       tt: ttOptionsFromVariant((post?.variants ?? []).find((v) => v.platform === "tiktok")),
+      liSharedMentions: liCustom ? [] : liMentions,
+      liOwnMentions: liCustom ? liMentions : [],
     };
   };
   const [m, setM] = useState(initial);
@@ -204,6 +212,9 @@ export function PostModal({ demo, card, post, onClose }) {
   const single = m.platforms.length === 1 ? m.platforms[0] : null;
   const ct = several && m.platforms.includes(ctab) ? ctab : "all";
   const textOf = (p) => effectiveText(m, p);
+  /** LinkedIn mentions of the text LinkedIn publishes now. */
+  const liMentionsNow =
+    (ownText(m.per, "linkedin") != null ? m.liOwnMentions : m.liSharedMentions) ?? [];
   const custom = customized(m, m.platforms);
   const shared = m.platforms.filter((p) => !custom.includes(p));
   const listOf = (ps) => {
@@ -242,6 +253,11 @@ export function PostModal({ demo, card, post, onClose }) {
         if (platform === "youtube") row.options = ytOptionsPayload(m.yt);
         if (platform === "tiktok" && isDirect(byId(id)))
           row.options = { tiktok: ttOptionsPayload(m.tt) };
+        if (platform === "linkedin")
+          row.mentions = liveMentions(
+            row.text,
+            ownText(m.per, "linkedin") != null ? m.liOwnMentions : m.liSharedMentions,
+          ).map(({ text, urn, name, start }) => ({ text, urn, name, start }));
         return row;
       }),
     scheduledAt: at,
@@ -553,6 +569,7 @@ export function PostModal({ demo, card, post, onClose }) {
   };
   /** Start a "<Platform> only" version from the text for all platforms. */
   const customize = (p) => {
+    if (p === "linkedin" && m.per[p] == null) set({ liOwnMentions: m.liSharedMentions ?? [] });
     setPer(p, m.per[p] ?? m.content);
     openVersion(p);
   };
@@ -690,16 +707,20 @@ export function PostModal({ demo, card, post, onClose }) {
             </div>
             {!several ? (
               <>
-                <textarea
+                <MentionTextArea
                   className="medit"
                   value={single ? textOf(single) : m.content}
                   readOnly={ro}
-                  onChange={(e) =>
-                    set(
-                      single
-                        ? setSingleText(m, single, e.target.value)
-                        : { content: e.target.value },
-                    )
+                  enabled={!demo && !ro && single === "linkedin"}
+                  accountId={demo ? undefined : pickedOf("linkedin")?.id}
+                  mentions={liMentionsNow}
+                  onMentions={(li) => set({ liSharedMentions: li })}
+                  onChange={(v) =>
+                    set({
+                      ...(single ? setSingleText(m, single, v) : { content: v }),
+                      // The single box drops a separate version, so its mentions move with it.
+                      ...(single === "linkedin" ? { liSharedMentions: liMentionsNow } : {}),
+                    })
                   }
                   placeholder="What do you want to share?"
                   data-testid="post-content"
@@ -758,11 +779,15 @@ export function PostModal({ demo, card, post, onClose }) {
                 </div>
                 {ct === "all" ? (
                   <>
-                    <textarea
+                    <MentionTextArea
                       className="medit"
                       value={m.content}
                       readOnly={ro}
-                      onChange={(e) => set({ content: e.target.value })}
+                      enabled={!demo && !ro && shared.includes("linkedin")}
+                      accountId={demo ? undefined : pickedOf("linkedin")?.id}
+                      mentions={m.liSharedMentions}
+                      onMentions={(li) => set({ liSharedMentions: li })}
+                      onChange={(v) => set({ content: v })}
                       placeholder={
                         shared.length
                           ? "What do you want to share? Used by every selected platform without its own text."
@@ -823,11 +848,15 @@ export function PostModal({ demo, card, post, onClose }) {
                       <b style={{ color: "var(--text)" }}>{P[ct].name} only</b> (replaces the text
                       for all platforms)
                     </div>
-                    <textarea
+                    <MentionTextArea
                       className="medit"
                       value={m.per[ct]}
                       readOnly={ro}
-                      onChange={(e) => setPer(ct, e.target.value)}
+                      enabled={!demo && !ro && ct === "linkedin"}
+                      accountId={demo ? undefined : pickedOf("linkedin")?.id}
+                      mentions={m.liOwnMentions}
+                      onMentions={(li) => set({ liOwnMentions: li })}
+                      onChange={(v) => setPer(ct, v)}
                       placeholder={`Text for ${P[ct].name} only`}
                       data-testid={`post-content-${ct}`}
                     />

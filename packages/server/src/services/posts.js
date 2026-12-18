@@ -4,6 +4,7 @@ import { CANCEL_JOB_SET, scheduleJob } from "@unified-social/jobs";
 import { getProvider, tiktokDirect } from "@unified-social/providers";
 import { badRequest, notFound, conflict, HttpError } from "./http-errors.js";
 import { missingText, storedContent } from "@unified-social/core/post-text";
+import { createMentionsService } from "./mentions.js";
 
 const iso = (d) => new Date(d).toISOString();
 const EDITABLE_BY_AGENT = new Set(["suggested", "draft"]);
@@ -61,7 +62,19 @@ export function originOf(principal) {
   return who(principal).via === "mcp" ? "agent:mcp" : actor;
 }
 
-export function createPostsService({ db, connections, audit, now, sleep, media, publicMedia }) {
+export function createPostsService({
+  db,
+  connections,
+  audit,
+  now,
+  sleep,
+  media,
+  publicMedia,
+  mentions: mentionsSvc = createMentionsService({ db, connections, now }),
+}) {
+  /** Mentions dropped by the last write of each post (carried-over mentions whose text is gone). */
+  const droppedByPost = new Map();
+  const parseMentions = (s) => mentionsSvc.parseStored(s);
   /** What adapters' validate() may need to know beyond the variant itself. */
   const validateCtx = (connector, account) => ({
     publicMedia: publicMedia ? publicMedia.available() : false,
@@ -139,6 +152,7 @@ export function createPostsService({ db, connections, audit, now, sleep, media, 
         text: v.text,
         media: annotateMedia(JSON.parse(v.media)),
         options: JSON.parse(v.options),
+        mentions: parseMentions(v.mentions),
         // Stored checks plus a live one: a file can go missing after the draft was saved.
         validation: [
           ...new Set([...mediaErrors(annotateMedia(JSON.parse(v.media))), ...savedOrLive(v)]),
@@ -183,11 +197,13 @@ export function createPostsService({ db, connections, audit, now, sleep, media, 
         "SELECT * FROM approvals WHERE subject_type = 'post' AND subject_id = ? ORDER BY id DESC",
       )
       .get(id);
+    const dropped = droppedByPost.get(id);
     return {
       ...p,
       variants: variantsOf(id),
       campaigns: campaignsOf(id),
       approval: approval ?? null,
+      ...(dropped?.length ? { droppedMentions: dropped } : {}),
     };
   }
 
@@ -327,7 +343,7 @@ export function createPostsService({ db, connections, audit, now, sleep, media, 
     return out;
   }
 
-  function normVariant(v, content, workspaceId, principal) {
+  function normVariant(v, content, workspaceId, principal, prev) {
     const acc = connections.getAccountRow(v.accountId);
     // A post can only target accounts of its own workspace (home or shared into it).
     if (!connections.isMember(acc.id, workspaceId))
@@ -350,11 +366,34 @@ export function createPostsService({ db, connections, audit, now, sleep, media, 
           )
         : []),
     ];
+    // LinkedIn Page mentions: explicit list (also accepted as options.mentions) is validated
+    // strictly; when the caller sends none, the stored mentions are carried over and any whose
+    // text no longer appears is dropped and reported.
+    const sent =
+      v.mentions ?? (v.options && typeof v.options === "object" ? v.options.mentions : undefined);
+    delete options.mentions;
+    let mentions = [];
+    let droppedMentions = [];
+    if (sent !== undefined) {
+      ({ mentions } = mentionsSvc.normalize(sent, variant.text, {
+        platform: acc.platform,
+        workspaceId,
+        strict: true,
+      }));
+    } else if (prev?.length) {
+      ({ mentions, dropped: droppedMentions } = mentionsSvc.normalize(prev, variant.text, {
+        platform: acc.platform,
+        workspaceId,
+        strict: false,
+      }));
+    }
     return {
       acc,
       variant,
       validation: [...new Set(validation)],
       options,
+      mentions,
+      droppedMentions,
     };
   }
 
@@ -374,6 +413,14 @@ export function createPostsService({ db, connections, audit, now, sleep, media, 
   function writeVariants(postId, variants, content, workspaceId, principal) {
     const kept = publishedVariants(postId);
     const keptAccounts = new Set(kept.map((k) => k.account_id));
+    // Mentions stored before this rewrite, per account (carried over when not resent).
+    const prevMentions = new Map(
+      db
+        .prepare("SELECT account_id, mentions FROM post_variants WHERE post_id = ?")
+        .all(postId)
+        .map((r) => [r.account_id, parseMentions(r.mentions)]),
+    );
+    const dropped = [];
     db.prepare(
       `DELETE FROM post_variants WHERE post_id = ? AND id NOT IN (${["0", ...kept.map(() => "?")].join(",")})`,
     ).run(postId, ...kept.map((k) => k.id));
@@ -383,9 +430,18 @@ export function createPostsService({ db, connections, audit, now, sleep, media, 
       seen.add(v.accountId);
       // Already published to this account: that variant stays exactly as published.
       if (keptAccounts.has(Number(v.accountId))) continue;
-      const n = normVariant(v, content, workspaceId, principal);
+      const n = normVariant(
+        v,
+        content,
+        workspaceId,
+        principal,
+        prevMentions.get(Number(v.accountId)),
+      );
+      for (const d of n.droppedMentions)
+        dropped.push({ accountId: n.acc.id, platform: n.acc.platform, ...d });
+      if (n.mentions.length) mentionsSvc.markUsed(workspaceId, n.mentions);
       db.prepare(
-        "INSERT INTO post_variants (post_id, account_id, text, media, options, validation, status) VALUES (?, ?, ?, ?, ?, ?, 'pending')",
+        "INSERT INTO post_variants (post_id, account_id, text, media, options, validation, status, mentions) VALUES (?, ?, ?, ?, ?, ?, 'pending', ?)",
       ).run(
         postId,
         n.acc.id,
@@ -393,8 +449,11 @@ export function createPostsService({ db, connections, audit, now, sleep, media, 
         JSON.stringify(n.variant.media),
         JSON.stringify(n.options),
         JSON.stringify(n.validation),
+        JSON.stringify(n.mentions),
       );
     }
+    if (dropped.length) droppedByPost.set(postId, dropped);
+    else droppedByPost.delete(postId);
   }
 
   /** Create a draft in `workspaceId` (an agent's own workspace, or the owner's current one). */
@@ -563,6 +622,10 @@ export function createPostsService({ db, connections, audit, now, sleep, media, 
     if (!APPROVABLE.has(p.status) && p.status !== "approved")
       throw conflict(`Post ${id} is ${p.status}; only drafts can be approved.`);
     if (p.variants.length === 0) throw badRequest("Pick at least one account before approving.");
+    const stale = p.variants.flatMap((v) =>
+      v.platform === "linkedin" ? mentionsSvc.staleProblems(v.text, v.mentions) : [],
+    );
+    if (stale.length) throw badRequest(stale.join(" "));
     const invalid = p.variants.filter((v) => v.validation.length);
     if (invalid.length)
       throw badRequest(
@@ -901,7 +964,12 @@ export function createPostsService({ db, connections, audit, now, sleep, media, 
     const adapter = getProvider(ac.account.platform);
     const options = JSON.parse(v.options);
     const variant = withOptions(
-      { text: v.text, link: options.link, media: resolveMedia(JSON.parse(v.media)) },
+      {
+        text: v.text,
+        link: options.link,
+        media: resolveMedia(JSON.parse(v.media)),
+        mentions: parseMentions(v.mentions),
+      },
       options,
     );
     const gone = variant.media.filter(
