@@ -42,7 +42,8 @@ Each TikTok account has a **posting mode** (Setup → Accounts → the TikTok ro
   the same note.
 - **Direct Post**: publishing posts the video straight to the profile with the settings chosen in
   the editor. It needs the `video.publish` scope on the account's sign-in. Without it, the account
-  shows why and publishing falls back to inbox drafts.
+  row and the post editor show “TikTok sign-in is missing video.publish — click Reconnect”, approval
+  is blocked, and publishing fails with that message. It never falls back to the inbox.
 
 ## Direct Post (optional)
 
@@ -54,8 +55,10 @@ Sources (checked 2026-12-15): [Get started](https://developers.tiktok.com/doc/co
 
 1. In the developer portal, open the Content Posting API settings, turn on **Direct Post**, and add
    the `video.publish` scope. An app that is already live needs a new revision submitted for review.
-2. In Setup → TikTok set **Direct Post** to `on`. Unified Social then asks for `video.publish`
-   when you connect.
+2. In Setup → TikTok leave **Direct Post** at `(default)` or set it to `on`. Unified Social then
+   asks for `video.publish` when you connect or reconnect. Set it to `off` only if the app doesn't
+   have `video.publish` and TikTok shows a scope error. Reconnecting an account whose Posting mode
+   is Direct Post asks for `video.publish` even when the app setting is `off`.
 3. Reconnect the TikTok account, then set its Posting mode to **Direct Post**.
 
 Until TikTok audits the app (Content Posting API audit), every direct post is visible to the creator

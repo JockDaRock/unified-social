@@ -10,6 +10,7 @@ import {
   TT_INBOX_DETAIL,
   TT_INBOX_LABEL,
   isDirect,
+  postModeOf,
   ttIssues,
   ttOptionsFromVariant,
   ttOptionsPayload,
@@ -182,16 +183,19 @@ export function PostModal({ demo, card, post, onClose }) {
     : (m.accountIds.map((id) => byId(id)).find((a) => a?.platform === "tiktok") ?? null);
   const ttDirect = Boolean(ttAccount) && isDirect(ttAccount) && m.platforms.includes("tiktok");
   const ttCreator = useTikTokCreator(ttAccount?.id, ttDirect && editable);
-  const ttProblems = ttDirect
-    ? [
-        ...(ttCreator.loading ? ["TikTok: still loading the account's posting settings."] : []),
-        ...ttIssues(m.tt, {
-          creator: ttCreator.creator,
-          creatorError: ttCreator.error,
-          media: m.media,
-        }),
-      ]
-    : [];
+  const ttBlocked = ttDirect && postModeOf(ttAccount).blocked === true;
+  const ttProblems = ttBlocked
+    ? [postModeOf(ttAccount).message]
+    : ttDirect
+      ? [
+          ...(ttCreator.loading ? ["TikTok: still loading the account's posting settings."] : []),
+          ...ttIssues(m.tt, {
+            creator: ttCreator.creator,
+            creatorError: ttCreator.error,
+            media: m.media,
+          }),
+        ]
+      : [];
   const t = m.platforms.includes(tab) ? tab : m.platforms[0];
   /** Two or more platforms: "Text for all platforms" plus optional "<Platform> only" versions. */
   const several = m.platforms.length > 1;

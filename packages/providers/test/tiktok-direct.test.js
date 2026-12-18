@@ -96,6 +96,7 @@ describe("TikTok posting mode", () => {
       mode: "inbox",
       requested: "inbox",
       fallback: false,
+      blocked: false,
       message: null,
     });
     expect(resolvePostMode(undefined).mode).toBe("inbox");
@@ -104,19 +105,20 @@ describe("TikTok posting mode", () => {
     const m = resolvePostMode({ meta: { tiktokPostMode: "direct" }, scopes: SCOPES_DIRECT });
     expect(m).toMatchObject({ mode: "direct", fallback: false });
   });
-  it("falls back to inbox with a clear message when video.publish is missing", () => {
+  it("stays in Direct Post, blocked with a clear message, when video.publish is missing", () => {
     const m = resolvePostMode({
       meta: { tiktokPostMode: "direct" },
       scopes: "video.upload,video.list",
     });
     expect(m).toEqual({
-      mode: "inbox",
+      mode: "direct",
       requested: "direct",
       fallback: true,
+      blocked: true,
       message: TT_NO_SCOPE_MESSAGE,
     });
     expect(m.message).toMatch(/video\.publish/);
-    expect(m.message).toMatch(/reconnect/);
+    expect(m.message).toMatch(/Reconnect/);
   });
 });
 
@@ -130,8 +132,8 @@ describe("TikTok OAuth scopes for Direct Post", () => {
         pkce: { challenge: "ch" },
       }),
     ).searchParams.get("scope");
-  it("asks for video.publish only when Direct Post is on for the app", () => {
-    expect(url({})).toBe(TT_SCOPES.join(","));
+  it("asks for video.publish unless Direct Post is off for the app", () => {
+    expect(url({}).split(",")).toEqual([...TT_SCOPES, "video.publish"]);
     expect(url({ directPost: "off" })).not.toContain("video.publish");
     expect(url({ directPost: "on" }).split(",")).toEqual([...TT_SCOPES, "video.publish"]);
     expect(url({ directPost: "on", scopes: "user.info.basic video.upload" })).toBe(
@@ -140,6 +142,13 @@ describe("TikTok OAuth scopes for Direct Post", () => {
     expect(scopesForApp({ extra: { directPost: "on", scopes: "video.publish" } })).toEqual([
       "video.publish",
     ]);
+    // reconnecting an account set to Direct Post asks for video.publish even if the app is off
+    expect(
+      scopesForApp({ extra: { directPost: "off" } }, { meta: { tiktokPostMode: "direct" } }),
+    ).toContain("video.publish");
+    expect(scopesForApp({ extra: { directPost: "off" } }, { meta: {} })).not.toContain(
+      "video.publish",
+    );
   });
   it("offers a Direct Post on/off app setting", () => {
     const f = tiktokConnector.appFields.find((x) => x.key === "directPost");
@@ -222,7 +231,7 @@ describe("TikTok Direct Post init payload", () => {
       tt.validate(variant, {
         account: { meta: { tiktokPostMode: "direct" }, scopes: "video.upload" },
       }),
-    ).toEqual([]);
+    ).toEqual([TT_NO_SCOPE_MESSAGE]);
     expect(
       tt.validate(variant, {
         account: { meta: { tiktokPostMode: "direct" }, scopes: SCOPES_DIRECT },
@@ -430,22 +439,14 @@ describe("TikTok Direct Post publish, polling and errors (mocked HTTP)", () => {
     expect(directPostError("something_new", { message: "Odd" }).message).toBe("TikTok: Odd");
   });
 
-  it("falls back to the inbox with a note when video.publish is missing", async () => {
+  it("fails with a clear Reconnect message, and sends nothing, when Direct Post lacks video.publish", async () => {
     const file = videoPath();
-    const http = fakeHttp([
-      [
-        "POST",
-        API + "/v2/post/publish/inbox/video/init/",
-        ok({ publish_id: "inbox_1", upload_url: "https://upload.example/i1" }),
-      ],
-      ["PUT", "https://upload.example/i1", { status: 201, data: {} }],
-    ]);
+    const http = fakeHttp([]);
     const ac = acOf(http, { meta: { tiktokPostMode: "direct" }, scopes: "video.upload" });
-    const out = await tt.publish(ac, {
-      text: "x",
-      media: [{ type: "video", path: file, mimeType: "video/mp4" }],
-    });
-    expect(out).toMatchObject({ status: "inbox", mode: "inbox", note: TT_NO_SCOPE_MESSAGE });
+    await expect(
+      tt.publish(ac, { text: "x", media: [{ type: "video", path: file, mimeType: "video/mp4" }] }),
+    ).rejects.toThrow(/missing video\.publish — click Reconnect/);
+    expect(http.calls ?? []).toHaveLength(0);
     fs.rmSync(path.dirname(file), { recursive: true, force: true });
   });
 

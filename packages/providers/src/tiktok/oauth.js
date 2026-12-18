@@ -7,12 +7,12 @@ export const TT_TOKEN = "https://open.tiktokapis.com/v2/oauth/token/";
 export const TT_REVOKE = "https://open.tiktokapis.com/v2/oauth/revoke/";
 const PROVIDER = "tiktok";
 
-export function authorizeUrl({ app, redirectUri, state, pkce }) {
+export function authorizeUrl({ app, redirectUri, state, pkce, account = null }) {
   const u = new URL(TT_AUTHORIZE);
   u.searchParams.set("client_key", app.clientId);
   u.searchParams.set("redirect_uri", redirectUri);
   u.searchParams.set("response_type", "code");
-  u.searchParams.set("scope", scopesForApp(app).join(","));
+  u.searchParams.set("scope", scopesForApp(app, account).join(","));
   u.searchParams.set("state", state);
   if (pkce?.verifier || pkce?.challenge) {
     // TikTok Desktop Login Kit wants the hex SHA-256 of the verifier, not base64url.

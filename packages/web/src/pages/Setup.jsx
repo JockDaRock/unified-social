@@ -602,7 +602,7 @@ function TikTokModeControl({ a, busy, act }) {
           ⚠ {pm.message}
         </div>
       )}
-      {pm.mode === "direct" && (
+      {pm.mode === "direct" && !pm.blocked && (
         <div className="faint" style={{ marginTop: 3 }}>
           Until TikTok audits this app, Direct Post works only while the TikTok account is private,
           and posts are visible to the creator only.

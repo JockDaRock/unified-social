@@ -36,7 +36,7 @@ export const tiktokConnector = {
       label: "Direct Post",
       extra: true,
       options: ["off", "on"],
-      help: "On: also request the video.publish scope so accounts can be switched to Direct Post (turn on Direct Post for the app in the TikTok developer portal first, then reconnect). Off: inbox drafts only.",
+      help: "(default) or On: also request the video.publish scope, so accounts can use Direct Post (Direct Post and video.publish must be on for the app in the TikTok developer portal). Set Off only if the app doesn't have video.publish and TikTok shows a scope error when connecting.",
     },
   ],
   guide: tiktokGuide,
