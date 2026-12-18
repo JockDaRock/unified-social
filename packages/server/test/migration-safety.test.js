@@ -163,7 +163,7 @@ const snapshot = (db) =>
         .all()
         // Additive columns added after 013 must not fail historical fixture compares; every
         // other column (status, content, schedule, updated_at, ...) must be byte-identical.
-        .map(({ duration_ms: _d, ...rest }) => {
+        .map(({ duration_ms: _d, deleted_at: _del, ...rest }) => {
           for (const c of ATTRIBUTION_COLUMNS) delete rest[c];
           return rest;
         }),
@@ -216,6 +216,7 @@ describe("users & roles migration is safe for existing data and access", () => {
       "022_post_attribution.sql",
       "023_mcp_posts_ai_origin.sql",
       "024_oauth_reconnect.sql",
+      "025_post_deleted_at.sql",
     ]);
     expect(snapshot(ctx.db)).toEqual(snap);
     expect(
@@ -383,6 +384,7 @@ describe("users & roles migration is safe for existing data and access", () => {
       "022_post_attribution.sql",
       "023_mcp_posts_ai_origin.sql",
       "024_oauth_reconnect.sql",
+      "025_post_deleted_at.sql",
     ]);
     expect(snapshot(ctx.db)).toEqual(snap);
     expect(verifyData(ctx.db)).toEqual(verifyBefore);
@@ -447,6 +449,7 @@ describe("users & roles migration is safe for existing data and access", () => {
       "022_post_attribution.sql",
       "023_mcp_posts_ai_origin.sql",
       "024_oauth_reconnect.sql",
+      "025_post_deleted_at.sql",
     ]);
     expect(snapshot(ctx.db)).toEqual(snap);
     expect(verifyData(ctx.db)).toEqual(verifyBefore);
@@ -486,6 +489,7 @@ describe("users & roles migration is safe for existing data and access", () => {
       "022_post_attribution.sql",
       "023_mcp_posts_ai_origin.sql",
       "024_oauth_reconnect.sql",
+      "025_post_deleted_at.sql",
     ]);
     expect(snapshot(ctx.db)).toEqual(snap);
     expect(verifyData(ctx.db)).toEqual(verifyBefore);
@@ -526,6 +530,7 @@ describe("users & roles migration is safe for existing data and access", () => {
       "022_post_attribution.sql",
       "023_mcp_posts_ai_origin.sql",
       "024_oauth_reconnect.sql",
+      "025_post_deleted_at.sql",
     ]);
     expect(snapshot(ctx.db)).toEqual(snap);
     expect(verifyData(ctx.db)).toEqual(verifyBefore);

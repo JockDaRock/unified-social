@@ -245,7 +245,10 @@ export async function postRoutes(app, { svc }) {
     {
       schema: {
         tags: ["posts"],
-        summary: "Delete a post that is not scheduled, publishing or published (cancel it first)",
+        summary:
+          "Delete a post. Posts that already went out (published, or sent to the TikTok inbox) are hidden from Unified Social only: they stay on the social platform, and their publications and metrics history are kept. Scheduled posts must be cancelled first; publishing posts can be deleted once they finish",
+        description:
+          "Returns { ok, id } and, for a post that already went out, softDeleted: true. Nothing is deleted on the social platform.",
         params: idParam,
         response: { 409: errorSchema },
       },

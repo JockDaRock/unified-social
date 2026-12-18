@@ -44,7 +44,7 @@ export function createCampaignsService({ db, audit, now }) {
     const out = { total: 0, suggested: 0, draft: 0, approved: 0, scheduled: 0, published: 0 };
     for (const r of db
       .prepare(
-        "SELECT p.status, COUNT(*) AS n FROM post_campaigns pc JOIN posts p ON p.id = pc.post_id WHERE pc.campaign_id = ? GROUP BY p.status",
+        "SELECT p.status, COUNT(*) AS n FROM post_campaigns pc JOIN posts p ON p.id = pc.post_id WHERE pc.campaign_id = ? AND p.deleted_at IS NULL GROUP BY p.status",
       )
       .all(id)) {
       const k = STAGE[r.status] ?? r.status;
@@ -101,7 +101,7 @@ export function createCampaignsService({ db, audit, now }) {
                 (SELECT GROUP_CONCAT(DISTINCT a.platform) FROM post_variants v JOIN social_accounts a ON a.id = v.account_id WHERE v.post_id = p.id) AS platforms,
                 (SELECT MIN(pub.published_at) FROM post_variants v JOIN publications pub ON pub.variant_id = v.id WHERE v.post_id = p.id) AS published_at
            FROM post_campaigns pc JOIN posts p ON p.id = pc.post_id
-          WHERE pc.campaign_id = ? ORDER BY COALESCE(p.scheduled_at, p.updated_at)`,
+          WHERE pc.campaign_id = ? AND p.deleted_at IS NULL ORDER BY COALESCE(p.scheduled_at, p.updated_at)`,
       )
       .all(c.id)
       .map((p) => ({

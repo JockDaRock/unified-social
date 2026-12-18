@@ -748,7 +748,7 @@ export function createAnalyticsService({
         `SELECT p.id AS publicationId, v.post_id AS postId, v.text, a.platform, p.url, MAX(m.value) AS views
          FROM metric_snapshots m JOIN publications p ON p.id = m.target_id JOIN post_variants v ON v.id = p.variant_id JOIN social_accounts a ON a.id = v.account_id
          WHERE m.target_type = 'post' AND m.metric IN ('impression_count','views','reach','post_media_view','impressions') AND p.published_at > ?
-           AND v.post_id IN (SELECT id FROM posts WHERE workspace_id = ?)
+           AND v.post_id IN (SELECT id FROM posts WHERE workspace_id = ? AND deleted_at IS NULL)
          GROUP BY p.id ORDER BY views DESC LIMIT 5`,
       )
       .all(from.toISOString(), workspaceId);

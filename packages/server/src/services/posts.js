@@ -176,7 +176,7 @@ export function createPostsService({ db, connections, audit, now, sleep, media, 
   }
 
   function getPost(id) {
-    const p = db.prepare("SELECT * FROM posts WHERE id = ?").get(id);
+    const p = db.prepare("SELECT * FROM posts WHERE id = ? AND deleted_at IS NULL").get(id);
     if (!p) throw notFound(`Post ${id} not found`);
     const approval = db
       .prepare(
@@ -241,7 +241,7 @@ export function createPostsService({ db, connections, audit, now, sleep, media, 
   /** @param {{ status?: string, campaignId?: number, workspaceId: number }} opts */
   function listPosts({ status, campaignId, workspaceId } = {}) {
     if (workspaceId == null) throw new Error("listPosts needs a workspaceId");
-    const where = ["workspace_id = ?"];
+    const where = ["workspace_id = ?", "deleted_at IS NULL"];
     const args = [workspaceId];
     if (status) where.push("status = ?") && args.push(status);
     if (campaignId != null)
@@ -1108,17 +1108,45 @@ export function createPostsService({ db, connections, audit, now, sleep, media, 
     return { post: getPost(id), remote };
   }
 
+  /**
+   * Delete a post from Unified Social.
+   * - Not yet published (drafts, suggestions, failed, missed, cancelled, approved): removed for good,
+   *   as before.
+   * - Published, or sent to the TikTok inbox (the post is 'published' either way): soft delete. The
+   *   post is hidden from the dashboard, API and MCP, but its variants, publications and metric
+   *   history stay. Nothing is deleted on the social platform.
+   * - Scheduled: cancel first. Publishing: wait until it finishes.
+   */
   function remove(id, principal) {
     const p = getPost(id);
-    if (["scheduled", "publishing", "published"].includes(p.status))
+    if (["scheduled", "publishing"].includes(p.status))
       throw conflict(
-        p.status === "published"
-          ? `Post ${id} is published; delete it on the platform instead.`
-          : `Post ${id} is ${p.status}; cancel it first.`,
+        p.status === "publishing"
+          ? `Post ${id} is publishing; try again once it finishes.`
+          : `Post ${id} is scheduled; cancel it first.`,
       );
     db.prepare(
       `UPDATE jobs SET ${CANCEL_JOB_SET}, updated_at = ? WHERE state IN ('queued','missed') AND json_extract(payload, '$.postId') = ?`,
     ).run(iso(now()), id);
+    const wentOut =
+      p.status === "published" ||
+      publishedVariants(id).length > 0 ||
+      !!db
+        .prepare(
+          "SELECT 1 FROM publications pub JOIN post_variants v ON v.id = pub.variant_id WHERE v.post_id = ? LIMIT 1",
+        )
+        .get(id);
+    if (wentOut) {
+      const t = iso(now());
+      db.prepare("UPDATE posts SET deleted_at = ?, updated_at = ? WHERE id = ?").run(t, t, id);
+      audit({
+        actor: principal.actor,
+        action: "post.delete",
+        resource: `post:${id}`,
+        detail: { soft: true, status: p.status },
+      });
+      return { ok: true, id, softDeleted: true };
+    }
     db.prepare("DELETE FROM approvals WHERE subject_type = 'post' AND subject_id = ?").run(id);
     db.prepare("DELETE FROM posts WHERE id = ?").run(id);
     audit({ actor: principal.actor, action: "post.delete", resource: `post:${id}` });

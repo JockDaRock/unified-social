@@ -152,7 +152,7 @@ describe("migration 023 relabels exactly origin='user' AND created_via='mcp'", (
         .all();
     const hash = (x) => crypto.createHash("sha256").update(JSON.stringify(x)).digest("hex");
     const before = hash(snap());
-    expect(migrate(db)).toEqual(["023_mcp_posts_ai_origin.sql", "024_oauth_reconnect.sql"]);
+    expect(migrate(db)).toEqual(["023_mcp_posts_ai_origin.sql", "024_oauth_reconnect.sql", "025_post_deleted_at.sql"]);
     expect(hash(snap())).toBe(before);
     expect(db.prepare("SELECT id, origin FROM posts ORDER BY id").all()).toEqual([
       { id: 1, origin: "agent:mcp" },
