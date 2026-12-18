@@ -116,6 +116,9 @@ export const youtube = {
   reply: yt.reply,
   moderate: yt.moderate,
   fetchMetrics: yt.fetchMetrics,
+  fetchPostMetrics: yt.fetchPostMetrics,
+  // Lifetime counts are one cheap call per 50 videos: read every published video each sync.
+  postMetricsWindow: { days: null, max: null },
 };
 
 export const tiktok = {

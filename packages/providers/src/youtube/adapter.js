@@ -357,4 +357,76 @@ export async function fetchMetrics(ac, { since, until, history = false }) {
   return { snapshots };
 }
 
+/** videos.list accepts at most 50 ids per call (1 quota unit each, general bucket). */
+export const YT_POST_METRICS_BATCH = 50;
+
+/**
+ * Lifetime statistics (views, likes, comments) for each given published video, as post-level
+ * snapshots dated today (UTC) and keyed by the video id, so they attach to the publication like
+ * X, LinkedIn and Meta. Read with the free Data API videos.list (part=statistics), 50 ids per
+ * call; each call goes through the local quota guard. A video missing from the response
+ * (deleted or not visible to this channel) is noted in failed. A failed batch (quota, auth,
+ * network) notes its videos and stops; the next sync reads them again. Never throws.
+ * @param {object} ac account context
+ * @param {{ externalId: string }[]} posts
+ * @param {{ now?: Date }} [opts]
+ */
+export async function fetchPostMetrics(ac, posts, { now = new Date() } = {}) {
+  const yt = createYoutubeClient(ac);
+  const date = now.toISOString().slice(0, 10);
+  const ids = [...new Set(posts.map((p) => String(p.externalId)).filter(Boolean))];
+  const snapshots = [];
+  const failed = [];
+  let read = 0;
+  const count = (v) => (v == null || v === "" || !Number.isFinite(Number(v)) ? null : Number(v));
+  for (let i = 0; i < ids.length; i += YT_POST_METRICS_BATCH) {
+    const batch = ids.slice(i, i + YT_POST_METRICS_BATCH);
+    let items;
+    try {
+      const res = await yt.api("videos.list", "/videos", {
+        query: {
+          part: "statistics",
+          id: batch.join(","),
+          maxResults: String(YT_POST_METRICS_BATCH),
+        },
+      });
+      items = res.data?.items ?? [];
+    } catch (err) {
+      failed.push(
+        ...ids.slice(i).map((externalId) => ({
+          externalId,
+          reason: "Not read: " + err.message,
+          kind: err.kind ?? null,
+        })),
+      );
+      break;
+    }
+    const byId = new Map(items.map((v) => [String(v.id), v.statistics ?? {}]));
+    for (const externalId of batch) {
+      const st = byId.get(externalId);
+      if (!st) {
+        failed.push({
+          externalId,
+          reason: "Video not returned by YouTube (deleted or unavailable)",
+        });
+        continue;
+      }
+      const values = {
+        view_count: count(st.viewCount),
+        like_count: count(st.likeCount),
+        comment_count: count(st.commentCount),
+      };
+      const present = Object.entries(values).filter(([, v]) => v != null);
+      if (!present.length) {
+        failed.push({ externalId, reason: "No statistics returned for this video" });
+        continue;
+      }
+      for (const [metric, value] of present)
+        snapshots.push({ targetType: "post", externalId, metric, date, value });
+      read++;
+    }
+  }
+  return { snapshots, read, failed };
+}
+
 export { YT_CATEGORIES };
