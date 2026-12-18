@@ -126,12 +126,33 @@ export async function inboxRoutes(app, { svc }) {
           properties: {
             text: { type: "string", minLength: 1, maxLength: 5000 },
             tone: { type: "string", maxLength: 50 },
+            mentions: {
+              type: "array",
+              maxItems: 20,
+              description:
+                "LinkedIn Page mentions in this text. Each: { urn (from GET /v1/linkedin/mentions/lookup), text (the Page name or @ + name as written in the text; default @ + name), name (optional, must be the exact Page name), start (optional UTF-16 offset) }. Omit to keep stored mentions (any whose text no longer appears is dropped and listed in droppedMentions); [] removes them. LinkedIn only.",
+              items: {
+                type: "object",
+                required: ["urn"],
+                additionalProperties: false,
+                properties: {
+                  urn: { type: "string", maxLength: 100 },
+                  text: { type: "string", maxLength: 300 },
+                  name: { type: "string", maxLength: 300 },
+                  start: { type: "integer", minimum: 0 },
+                  type: { type: "string", maxLength: 30 },
+                  length: { type: "integer", minimum: 0 },
+                },
+              },
+            },
           },
         },
       },
     },
     async (req, reply) =>
-      reply.code(201).send(inbox.createDraft(req.params.id, req.body, req.principal)),
+      reply
+        .code(201)
+        .send(inbox.createDraft(req.params.id, req.body, req.principal, req.workspace.id)),
   );
 
   app.patch(
@@ -146,11 +167,32 @@ export async function inboxRoutes(app, { svc }) {
           type: "object",
           required: ["text"],
           additionalProperties: false,
-          properties: { text: { type: "string", minLength: 1, maxLength: 5000 } },
+          properties: {
+            text: { type: "string", minLength: 1, maxLength: 5000 },
+            mentions: {
+              type: "array",
+              maxItems: 20,
+              description:
+                "LinkedIn Page mentions in this text. Each: { urn (from GET /v1/linkedin/mentions/lookup), text (the Page name or @ + name as written in the text; default @ + name), name (optional, must be the exact Page name), start (optional UTF-16 offset) }. Omit to keep stored mentions (any whose text no longer appears is dropped and listed in droppedMentions); [] removes them. LinkedIn only.",
+              items: {
+                type: "object",
+                required: ["urn"],
+                additionalProperties: false,
+                properties: {
+                  urn: { type: "string", maxLength: 100 },
+                  text: { type: "string", maxLength: 300 },
+                  name: { type: "string", maxLength: 300 },
+                  start: { type: "integer", minimum: 0 },
+                  type: { type: "string", maxLength: 30 },
+                  length: { type: "integer", minimum: 0 },
+                },
+              },
+            },
+          },
         },
       },
     },
-    async (req) => inbox.updateDraft(req.params.id, req.body, req.principal),
+    async (req) => inbox.updateDraft(req.params.id, req.body, req.principal, req.workspace.id),
   );
 
   app.post(

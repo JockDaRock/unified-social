@@ -1,6 +1,7 @@
 import { getProvider } from "@unified-social/providers";
 import { badRequest, notFound, conflict } from "./http-errors.js";
 import { storeInboxItems } from "./inbox-store.js";
+import { createMentionsService } from "./mentions.js";
 
 const iso = (d) => new Date(d).toISOString();
 
@@ -33,7 +34,25 @@ const SELECT_ITEM = `SELECT i.*, a.platform, a.handle AS account_handle, a.displ
  FROM inbox_items i JOIN social_accounts a ON a.id = i.account_id`;
 
 /** Inbox sync (comments, replies, mentions) and approval-gated replies. */
-export function createInboxService({ db, connections, audit, now }) {
+export function createInboxService({
+  db,
+  connections,
+  audit,
+  now,
+  mentions: mentionsSvc = createMentionsService({ db, connections, now }),
+}) {
+  const parseMentions = (s) => mentionsSvc.parseStored(s);
+  const draftOut = (d) => (d ? { ...d, mentions: parseMentions(d.mentions) } : d);
+  const droppedByDraft = new Map();
+  /** Workspace a mention lookup is checked against: the caller's, else the account's home. */
+  const wsOfItem = (item, workspaceId) =>
+    workspaceId ??
+    db
+      .prepare("SELECT workspace_id FROM social_accounts WHERE id = ?")
+      .pluck()
+      .get(item.account_id);
+  const platformOfItem = (item) =>
+    db.prepare("SELECT platform FROM social_accounts WHERE id = ?").pluck().get(item.account_id);
   const draftsOf = db.prepare(
     "SELECT * FROM reply_drafts WHERE inbox_item_id = ? ORDER BY id DESC",
   );
@@ -41,7 +60,7 @@ export function createInboxService({ db, connections, audit, now }) {
     ...i,
     is_own: Boolean(i.is_own),
     needs_reply: Boolean(i.needs_reply),
-    drafts: draftsOf.all(i.id),
+    drafts: draftsOf.all(i.id).map(draftOut),
   });
 
   async function syncAccount(accountId) {
@@ -229,27 +248,64 @@ export function createInboxService({ db, connections, audit, now }) {
     return db.prepare("SELECT * FROM inbox_items WHERE id = ?").get(id);
   }
 
-  function createDraft(itemId, { text, tone }, principal) {
+  function createDraft(itemId, { text, tone, mentions }, principal, workspaceId) {
     const item = db.prepare("SELECT * FROM inbox_items WHERE id = ?").get(itemId);
     if (!item) throw notFound(`Inbox item ${itemId} not found`);
     if (item.type === "post" && item.is_own)
       throw badRequest("This is your own post. Reply to a comment on it instead.");
+    const wid = wsOfItem(item, workspaceId);
+    const norm = mentionsSvc.normalize(mentions ?? [], text, {
+      platform: platformOfItem(item),
+      workspaceId: wid,
+      strict: true,
+      where: "reply",
+    });
+    if (norm.mentions.length) mentionsSvc.markUsed(wid, norm.mentions);
     const info = db
       .prepare(
-        "INSERT INTO reply_drafts (inbox_item_id, text, tone, status, created_by) VALUES (?, ?, ?, 'draft', ?)",
+        "INSERT INTO reply_drafts (inbox_item_id, text, tone, status, created_by, mentions) VALUES (?, ?, ?, 'draft', ?, ?)",
       )
-      .run(itemId, text, tone ?? null, principal.actor);
+      .run(itemId, text, tone ?? null, principal.actor, JSON.stringify(norm.mentions));
     audit({ actor: principal.actor, action: "reply.create_draft", resource: `inbox:${itemId}` });
-    return db.prepare("SELECT * FROM reply_drafts WHERE id = ?").get(info.lastInsertRowid);
+    return draftOut(
+      db.prepare("SELECT * FROM reply_drafts WHERE id = ?").get(info.lastInsertRowid),
+    );
   }
 
-  function updateDraft(draftId, { text }, principal) {
+  function updateDraft(draftId, { text, mentions }, principal, workspaceId) {
     const d = db.prepare("SELECT * FROM reply_drafts WHERE id = ?").get(draftId);
     if (!d) throw notFound(`Reply draft ${draftId} not found`);
     if (d.status !== "draft") throw conflict(`Reply draft ${draftId} is ${d.status}`);
-    db.prepare("UPDATE reply_drafts SET text = ? WHERE id = ?").run(text, draftId);
+    const item = db.prepare("SELECT * FROM inbox_items WHERE id = ?").get(d.inbox_item_id);
+    const wid = wsOfItem(item, workspaceId);
+    const platform = platformOfItem(item);
+    let norm;
+    if (mentions !== undefined)
+      norm = mentionsSvc.normalize(mentions ?? [], text, {
+        platform,
+        workspaceId: wid,
+        strict: true,
+        where: "reply",
+      });
+    else
+      norm = mentionsSvc.normalize(parseMentions(d.mentions), text, {
+        platform,
+        workspaceId: wid,
+        strict: false,
+        where: "reply",
+      });
+    if (norm.mentions.length) mentionsSvc.markUsed(wid, norm.mentions);
+    if (norm.dropped.length) droppedByDraft.set(draftId, norm.dropped);
+    else droppedByDraft.delete(draftId);
+    db.prepare("UPDATE reply_drafts SET text = ?, mentions = ? WHERE id = ?").run(
+      text,
+      JSON.stringify(norm.mentions),
+      draftId,
+    );
     audit({ actor: principal.actor, action: "reply.update_draft", resource: `reply:${draftId}` });
-    return db.prepare("SELECT * FROM reply_drafts WHERE id = ?").get(draftId);
+    const out = draftOut(db.prepare("SELECT * FROM reply_drafts WHERE id = ?").get(draftId));
+    const dropped = droppedByDraft.get(draftId);
+    return dropped?.length ? { ...out, droppedMentions: dropped } : out;
   }
 
   /** Owner approves the draft and it is sent immediately. */
@@ -259,6 +315,14 @@ export function createInboxService({ db, connections, audit, now }) {
     if (d.status !== "draft" && d.status !== "failed")
       throw conflict(`Reply draft ${draftId} is ${d.status}`);
     if (!d.text.trim()) throw badRequest("Reply text is empty");
+    {
+      const it = db.prepare("SELECT * FROM inbox_items WHERE id = ?").get(d.inbox_item_id);
+      const stale =
+        platformOfItem(it) === "linkedin"
+          ? mentionsSvc.staleProblems(d.text, parseMentions(d.mentions))
+          : [];
+      if (stale.length) throw badRequest(stale.join(" ").replace(/post/g, "reply"));
+    }
     const item = db.prepare("SELECT * FROM inbox_items WHERE id = ?").get(d.inbox_item_id);
     db.prepare(
       "INSERT INTO approvals (subject_type, subject_id, requested_by, decision, decided_at) VALUES ('reply_draft', ?, ?, 'approved', ?)",
@@ -276,6 +340,7 @@ export function createInboxService({ db, connections, audit, now }) {
           postExternalId: item.post_external_id ?? null,
         },
         d.text,
+        { mentions: parseMentions(d.mentions) },
       );
       db.prepare(
         "UPDATE reply_drafts SET status = 'sent', external_reply_id = ?, last_error = NULL WHERE id = ?",
@@ -287,7 +352,7 @@ export function createInboxService({ db, connections, audit, now }) {
         resource: `reply:${draftId}`,
         detail: { platform: ac.account.platform, externalId: out.externalId },
       });
-      return db.prepare("SELECT * FROM reply_drafts WHERE id = ?").get(draftId);
+      return draftOut(db.prepare("SELECT * FROM reply_drafts WHERE id = ?").get(draftId));
     } catch (err) {
       db.prepare("UPDATE reply_drafts SET status = 'failed', last_error = ? WHERE id = ?").run(
         String(err.message).slice(0, 500),

@@ -84,6 +84,8 @@ export const ROUTE_CAPS = {
   "POST /v1/settings/brightdata/test": "settings.global",
   "POST /v1/ai/test": "settings.global",
 
+  "GET /v1/linkedin/mentions/lookup": "posts.read",
+  "GET /v1/linkedin/mentions/recent": "posts.read",
   "GET /v1/posts": "posts.read",
   "GET /v1/posts/:id": "posts.read",
   "GET /v1/posts/scheduler-check": "posts.read",

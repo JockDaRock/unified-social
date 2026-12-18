@@ -143,6 +143,39 @@ const variantInput = z.object({
     ),
   link: z.string().url().optional().describe("Facebook link posts"),
   media: z.array(mediaItem).max(20).optional(),
+  mentions: z
+    .array(
+      z.object({
+        urn: z
+          .string()
+          .describe(
+            "LinkedIn Page URN from lookup_linkedin_mention, e.g. urn:li:organization:1063",
+          ),
+        text: z
+          .string()
+          .optional()
+          .describe(
+            "The mention exactly as written in the text: the exact Page name, or @ followed by it (default @Name). Case sensitive.",
+          ),
+        name: z
+          .string()
+          .optional()
+          .describe("The exact Page name (optional; must match the lookup)"),
+        start: z
+          .number()
+          .int()
+          .min(0)
+          .optional()
+          .describe(
+            "Offset of text in the variant/reply text (UTF-16), only needed when the same mention text appears more than once",
+          ),
+      }),
+    )
+    .max(20)
+    .optional()
+    .describe(
+      "LinkedIn Page mentions in this text. Look each Page up first with lookup_linkedin_mention and write its insertText (e.g. @Cisco) in the text. Unified Social stores the mentions and formats them for LinkedIn when the post is published. Omit to keep stored mentions; [] removes them.",
+    ),
   title: z.string().max(100).optional().describe("YouTube title (also accepted in options.title)"),
   options: z
     .record(z.string(), z.any())
@@ -389,6 +422,35 @@ export function createMcpServer({
   );
 
   server.registerTool(
+    "lookup_linkedin_mention",
+    {
+      description:
+        "Read-only. Find a LinkedIn Page (company, showcase or school) to mention in a LinkedIn post or reply. Pass the Page URL (https://www.linkedin.com/company/<name>) or its vanity name; LinkedIn does not let apps search Pages by name. Returns the Page urn, exact name, vanity and insertText (e.g. @Cisco). Then write insertText in the LinkedIn text and pass mentions: [{ text: insertText, urn }] to propose_post, update_draft or draft_reply; Unified Social turns it into a real LinkedIn mention when the user publishes. Optionally pass accountId (a LinkedIn account from list_accounts) whose token is used. People cannot be mentioned yet. With no query, lists Pages looked up or mentioned recently in the workspace.",
+      inputSchema: {
+        query: z
+          .string()
+          .max(500)
+          .optional()
+          .describe(
+            "LinkedIn Page URL, vanity name, numeric id or urn:li:organization:<id>. Omit to list recent Pages.",
+          ),
+        accountId: z
+          .number()
+          .int()
+          .positive()
+          .optional()
+          .describe("LinkedIn account to use (from list_accounts)"),
+        workspace: workspaceArg,
+      },
+    },
+    wrap(({ query, accountId, workspace }) =>
+      query
+        ? callIn(workspace, `/linkedin/mentions/lookup${q({ q: query, accountId })}`)
+        : callIn(workspace, "/linkedin/mentions/recent"),
+    ),
+  );
+
+  server.registerTool(
     "list_posts",
     {
       description:
@@ -420,7 +482,7 @@ export function createMcpServer({
     "propose_post",
     {
       description:
-        "Propose a post for one or more accounts. It lands on the board as a draft (or 'suggested'); the user must approve it in the UI before anything is published. You cannot approve, schedule or publish. You can set what the user's Approve will do: publishMode 'schedule' with a suggestedTime (approving schedules it for that time; setting suggestedTime alone implies this) or 'now' (approving publishes immediately). Add it to campaigns with campaignIds (see list_campaigns); a post can be in none, one or several. Give each account its own `text` to tailor a version (e.g. X within 280 characters); `content` (text for all platforms) can then be left out, but every account must end up with some text. Images/videos: upload them with upload_media and pass { type, mediaId } (a local `path` only works when this MCP server runs on the Unified Social PC).",
+        "Propose a post for one or more accounts. It lands on the board as a draft (or 'suggested'); the user must approve it in the UI before anything is published. You cannot approve, schedule or publish. You can set what the user's Approve will do: publishMode 'schedule' with a suggestedTime (approving schedules it for that time; setting suggestedTime alone implies this) or 'now' (approving publishes immediately). Add it to campaigns with campaignIds (see list_campaigns); a post can be in none, one or several. Give each account its own `text` to tailor a version (e.g. X within 280 characters); `content` (text for all platforms) can then be left out, but every account must end up with some text. Images/videos: upload them with upload_media and pass { type, mediaId } (a local `path` only works when this MCP server runs on the Unified Social PC). To mention a LinkedIn Page: call lookup_linkedin_mention with the Page URL or vanity name, put the returned insertText (e.g. @Cisco) in the LinkedIn variant text, and pass mentions: [{ text: insertText, urn }] on that variant. Never write LinkedIn URNs into the text yourself. The result lists each variant stored mentions so you can confirm them.",
       inputSchema: {
         content: z
           .string()
@@ -490,7 +552,7 @@ export function createMcpServer({
     "update_draft",
     {
       description:
-        "Edit a draft or suggested post (content, accounts/variants, suggested time, publish option). Approved or scheduled posts cannot be edited by agents. campaignIds replaces the post's campaigns; sent on its own it retags any post (even scheduled or published) without changing its status.",
+        "Edit a draft or suggested post (content, accounts/variants, suggested time, publish option). Approved or scheduled posts cannot be edited by agents. Sending variants replaces them: include each LinkedIn variant mentions again to keep them (when a variant has no mentions field, its stored mentions are kept unless their text no longer appears, in which case they are dropped and listed in droppedMentions). To mention a LinkedIn Page: call lookup_linkedin_mention with the Page URL or vanity name, put the returned insertText (e.g. @Cisco) in the LinkedIn variant text, and pass mentions: [{ text: insertText, urn }] on that variant. Never write LinkedIn URNs into the text yourself. The result lists each variant stored mentions so you can confirm them. campaignIds replaces the post's campaigns; sent on its own it retags any post (even scheduled or published) without changing its status.",
       inputSchema: {
         id: z.number().int().positive(),
         content: z
@@ -708,18 +770,51 @@ export function createMcpServer({
     "draft_reply",
     {
       description:
-        "Draft a reply to an inbox item. The user approves and sends it from the Inbox; you cannot send.",
+        "Draft a reply to an inbox item. The user approves and sends it from the Inbox; you cannot send. For a LinkedIn Page inbox item you can mention Pages: call lookup_linkedin_mention, write the returned insertText in the reply text, and pass mentions: [{ text, urn }]. The result lists the stored mentions.",
       inputSchema: {
         inboxItemId: z.number().int().positive(),
         text: z.string().min(1).max(5000),
         tone: z.string().max(50).optional(),
+        mentions: z
+          .array(
+            z.object({
+              urn: z
+                .string()
+                .describe(
+                  "LinkedIn Page URN from lookup_linkedin_mention, e.g. urn:li:organization:1063",
+                ),
+              text: z
+                .string()
+                .optional()
+                .describe(
+                  "The mention exactly as written in the text: the exact Page name, or @ followed by it (default @Name). Case sensitive.",
+                ),
+              name: z
+                .string()
+                .optional()
+                .describe("The exact Page name (optional; must match the lookup)"),
+              start: z
+                .number()
+                .int()
+                .min(0)
+                .optional()
+                .describe(
+                  "Offset of text in the variant/reply text (UTF-16), only needed when the same mention text appears more than once",
+                ),
+            }),
+          )
+          .max(20)
+          .optional()
+          .describe(
+            "LinkedIn Page mentions in this text. Look each Page up first with lookup_linkedin_mention and write its insertText (e.g. @Cisco) in the text. Unified Social stores the mentions and formats them for LinkedIn when the post is published. Omit to keep stored mentions; [] removes them.",
+          ),
         workspace: workspaceArg,
       },
     },
-    wrap(({ inboxItemId, text, tone, workspace }) =>
+    wrap(({ inboxItemId, text, tone, mentions, workspace }) =>
       callIn(workspace, `/inbox/${inboxItemId}/reply-drafts`, {
         method: "POST",
-        body: { text, tone },
+        body: { text, tone, mentions },
       }),
     ),
   );

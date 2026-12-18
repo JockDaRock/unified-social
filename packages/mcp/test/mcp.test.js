@@ -45,6 +45,7 @@ describe("mcp", () => {
       "list_posts",
       "list_topics",
       "list_workspaces",
+      "lookup_linkedin_mention",
       "propose_post",
       "queue_engagement_reply",
       "refresh_topic",

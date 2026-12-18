@@ -2235,6 +2235,44 @@
                             }
                           }
                         },
+                        "mentions": {
+                          "type": "array",
+                          "maxItems": 20,
+                          "description": "LinkedIn Page mentions in this text. Each: { urn (from GET /v1/linkedin/mentions/lookup), text (the Page name or @ + name as written in the text; default @ + name), name (optional, must be the exact Page name), start (optional UTF-16 offset) }. Omit to keep stored mentions (any whose text no longer appears is dropped and listed in droppedMentions); [] removes them. LinkedIn only.",
+                          "items": {
+                            "type": "object",
+                            "required": [
+                              "urn"
+                            ],
+                            "additionalProperties": false,
+                            "properties": {
+                              "urn": {
+                                "type": "string",
+                                "maxLength": 100
+                              },
+                              "text": {
+                                "type": "string",
+                                "maxLength": 300
+                              },
+                              "name": {
+                                "type": "string",
+                                "maxLength": 300
+                              },
+                              "start": {
+                                "type": "integer",
+                                "minimum": 0
+                              },
+                              "type": {
+                                "type": "string",
+                                "maxLength": 30
+                              },
+                              "length": {
+                                "type": "integer",
+                                "minimum": 0
+                              }
+                            }
+                          }
+                        },
                         "nativeSchedule": {
                           "type": "boolean",
                           "description": "Facebook / YouTube: use native scheduling when possible (default true)"
@@ -2564,6 +2602,44 @@
                               },
                               "missing": {
                                 "type": "boolean"
+                              }
+                            }
+                          }
+                        },
+                        "mentions": {
+                          "type": "array",
+                          "maxItems": 20,
+                          "description": "LinkedIn Page mentions in this text. Each: { urn (from GET /v1/linkedin/mentions/lookup), text (the Page name or @ + name as written in the text; default @ + name), name (optional, must be the exact Page name), start (optional UTF-16 offset) }. Omit to keep stored mentions (any whose text no longer appears is dropped and listed in droppedMentions); [] removes them. LinkedIn only.",
+                          "items": {
+                            "type": "object",
+                            "required": [
+                              "urn"
+                            ],
+                            "additionalProperties": false,
+                            "properties": {
+                              "urn": {
+                                "type": "string",
+                                "maxLength": 100
+                              },
+                              "text": {
+                                "type": "string",
+                                "maxLength": 300
+                              },
+                              "name": {
+                                "type": "string",
+                                "maxLength": 300
+                              },
+                              "start": {
+                                "type": "integer",
+                                "minimum": 0
+                              },
+                              "type": {
+                                "type": "string",
+                                "maxLength": 30
+                              },
+                              "length": {
+                                "type": "integer",
+                                "minimum": 0
                               }
                             }
                           }
@@ -3732,6 +3808,44 @@
                   "tone": {
                     "type": "string",
                     "maxLength": 50
+                  },
+                  "mentions": {
+                    "type": "array",
+                    "maxItems": 20,
+                    "description": "LinkedIn Page mentions in this text. Each: { urn (from GET /v1/linkedin/mentions/lookup), text (the Page name or @ + name as written in the text; default @ + name), name (optional, must be the exact Page name), start (optional UTF-16 offset) }. Omit to keep stored mentions (any whose text no longer appears is dropped and listed in droppedMentions); [] removes them. LinkedIn only.",
+                    "items": {
+                      "type": "object",
+                      "required": [
+                        "urn"
+                      ],
+                      "additionalProperties": false,
+                      "properties": {
+                        "urn": {
+                          "type": "string",
+                          "maxLength": 100
+                        },
+                        "text": {
+                          "type": "string",
+                          "maxLength": 300
+                        },
+                        "name": {
+                          "type": "string",
+                          "maxLength": 300
+                        },
+                        "start": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "type": {
+                          "type": "string",
+                          "maxLength": 30
+                        },
+                        "length": {
+                          "type": "integer",
+                          "minimum": 0
+                        }
+                      }
+                    }
                   }
                 }
               }
@@ -3777,6 +3891,44 @@
                     "type": "string",
                     "minLength": 1,
                     "maxLength": 5000
+                  },
+                  "mentions": {
+                    "type": "array",
+                    "maxItems": 20,
+                    "description": "LinkedIn Page mentions in this text. Each: { urn (from GET /v1/linkedin/mentions/lookup), text (the Page name or @ + name as written in the text; default @ + name), name (optional, must be the exact Page name), start (optional UTF-16 offset) }. Omit to keep stored mentions (any whose text no longer appears is dropped and listed in droppedMentions); [] removes them. LinkedIn only.",
+                    "items": {
+                      "type": "object",
+                      "required": [
+                        "urn"
+                      ],
+                      "additionalProperties": false,
+                      "properties": {
+                        "urn": {
+                          "type": "string",
+                          "maxLength": 100
+                        },
+                        "text": {
+                          "type": "string",
+                          "maxLength": 300
+                        },
+                        "name": {
+                          "type": "string",
+                          "maxLength": 300
+                        },
+                        "start": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "type": {
+                          "type": "string",
+                          "maxLength": 30
+                        },
+                        "length": {
+                          "type": "integer",
+                          "minimum": 0
+                        }
+                      }
+                    }
                   }
                 }
               }
@@ -9737,6 +9889,167 @@
                 "schema": {
                   "type": "object",
                   "additionalProperties": true
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/linkedin/mentions/lookup": {
+      "get": {
+        "summary": "Resolve a LinkedIn Page to mention (read-only; one LinkedIn call)",
+        "tags": [
+          "linkedin"
+        ],
+        "description": "Looks up a LinkedIn Page (company, showcase or school) from its URL (linkedin.com/company/<name>, /showcase/<name>, /school/<name>), vanity name, numeric id or urn:li:organization:<id>, using a connected LinkedIn account's token. Returns the urn and the exact Page name needed for a mention. Person profiles are refused: mentioning people isn't supported yet. LinkedIn doesn't allow searching Pages by name, so pass a URL or vanity name. The Page is remembered for this workspace (see /linkedin/mentions/recent).",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 500
+            },
+            "in": "query",
+            "name": "q",
+            "required": true,
+            "description": "Page URL, vanity name or URN"
+          },
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "in": "query",
+            "name": "accountId",
+            "required": false,
+            "description": "LinkedIn account whose token is used (default: a connected LinkedIn Page in this workspace)"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "properties": {
+                    "type": {
+                      "type": "string",
+                      "description": "organization (Pages). People mentions are not supported yet."
+                    },
+                    "urn": {
+                      "type": "string",
+                      "description": "urn:li:organization:<id>; use it in mentions"
+                    },
+                    "name": {
+                      "type": "string",
+                      "description": "Exact Page name; the mention text must be this or @ + this"
+                    },
+                    "vanity": {
+                      "type": [
+                        "null",
+                        "string"
+                      ]
+                    },
+                    "url": {
+                      "type": [
+                        "null",
+                        "string"
+                      ]
+                    },
+                    "organizationType": {
+                      "type": [
+                        "null",
+                        "string"
+                      ]
+                    },
+                    "insertText": {
+                      "type": "string",
+                      "description": "Text to put in the post or reply for this mention"
+                    },
+                    "mention": {
+                      "type": "object",
+                      "additionalProperties": true
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/linkedin/mentions/recent": {
+      "get": {
+        "summary": "LinkedIn Pages looked up or mentioned recently in this workspace",
+        "tags": [
+          "linkedin"
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 50
+            },
+            "in": "query",
+            "name": "limit",
+            "required": false
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": true,
+                    "properties": {
+                      "type": {
+                        "type": "string",
+                        "description": "organization (Pages). People mentions are not supported yet."
+                      },
+                      "urn": {
+                        "type": "string",
+                        "description": "urn:li:organization:<id>; use it in mentions"
+                      },
+                      "name": {
+                        "type": "string",
+                        "description": "Exact Page name; the mention text must be this or @ + this"
+                      },
+                      "vanity": {
+                        "type": [
+                          "null",
+                          "string"
+                        ]
+                      },
+                      "url": {
+                        "type": [
+                          "null",
+                          "string"
+                        ]
+                      },
+                      "organizationType": {
+                        "type": [
+                          "null",
+                          "string"
+                        ]
+                      },
+                      "insertText": {
+                        "type": "string",
+                        "description": "Text to put in the post or reply for this mention"
+                      },
+                      "mention": {
+                        "type": "object",
+                        "additionalProperties": true
+                      }
+                    }
+                  }
                 }
               }
             }

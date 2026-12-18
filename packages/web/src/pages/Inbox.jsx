@@ -17,6 +17,7 @@ import {
   useAction,
 } from "../ui/common.jsx";
 import { agoMinutes, buildRows, childrenByPost, postIdOf } from "../lib/inbox-threads.js";
+import { MentionTextArea, liveMentions } from "../ui/mentions.jsx";
 
 const TONES = ["Friendly", "Professional", "Playful", "Empathetic"];
 const TYPE_LABEL = { post: "Post", comment: "Comment", reply: "Reply", mention: "Mention" };
@@ -576,6 +577,10 @@ function ReplyBox({
   busy,
   limit,
   draftBy,
+  mentions = [],
+  setMentions,
+  mentionAccountId,
+  mentionsOn = false,
 }) {
   const app = useApp();
   const n = charCount(text);
@@ -610,10 +615,14 @@ function ReplyBox({
             </div>
           )}
         </div>
-        <textarea
+        <MentionTextArea
           id="reply"
           value={text}
-          onChange={(e) => setText(e.target.value)}
+          onChange={(v) => setText(v)}
+          enabled={mentionsOn}
+          accountId={mentionAccountId}
+          mentions={mentions}
+          onMentions={setMentions}
           placeholder={ai ? "Click Regenerate to draft a reply…" : "Write a reply…"}
         />
         <div className="row">
@@ -833,6 +842,8 @@ function RealInboxView({ all, selId, reload }) {
   const t = all.find((x) => x.id === v.sel);
   const [tone, setTone] = useState("Friendly");
   const [texts, setTexts] = useState({});
+  /** LinkedIn Page mentions per inbox item, edited in the reply box. */
+  const [mentionMap, setMentionMap] = useState({});
   const [busy, run] = useAction();
   const text = t ? (texts[t.id] ?? t.draft?.text ?? "") : "";
   const refreshAll = async () => {
@@ -897,12 +908,30 @@ function RealInboxView({ all, selId, reload }) {
       "send",
       async () => {
         let d = t.draft;
-        if (d && d.text !== text)
-          d = await api(`/reply-drafts/${d.id}`, { method: "PATCH", body: { text } });
+        const mentions =
+          t.platform === "linkedin"
+            ? liveMentions(text, mentionMap[t.id] ?? d?.mentions ?? []).map(
+                ({ text, urn, name, start }) => ({ text, urn, name, start }),
+              )
+            : undefined;
+        const sameMentions =
+          JSON.stringify(mentions ?? []) ===
+          JSON.stringify(
+            (d?.mentions ?? []).map(({ text, urn, name, start }) => ({ text, urn, name, start })),
+          );
+        if (d && (d.text !== text || !sameMentions))
+          d = await api(`/reply-drafts/${d.id}`, {
+            method: "PATCH",
+            body: { text, ...(mentions ? { mentions } : {}) },
+          });
         if (!d)
           d = await api(`/inbox/${t.id}/reply-drafts`, {
             method: "POST",
-            body: { text, tone: app.aiOn ? tone : undefined },
+            body: {
+              text,
+              tone: app.aiOn ? tone : undefined,
+              ...(mentions?.length ? { mentions } : {}),
+            },
           });
         return api(`/reply-drafts/${d.id}/approve-send`, { method: "POST" });
       },
@@ -1076,6 +1105,10 @@ function RealInboxView({ all, selId, reload }) {
                   busy={busy}
                   limit={t.platform === "x" ? 280 : null}
                   draftBy={t.draft?.created_by}
+                  mentionsOn={t.platform === "linkedin"}
+                  mentionAccountId={t.accountId}
+                  mentions={mentionMap[t.id] ?? t.draft?.mentions ?? []}
+                  setMentions={(li) => setMentionMap({ ...mentionMap, [t.id]: li })}
                   onSend={send}
                   onRegenerate={regenerate}
                 />

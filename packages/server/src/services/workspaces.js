@@ -271,6 +271,7 @@ export function createWorkspacesService({
       run("oauth", "DELETE FROM oauth_states WHERE workspace_id = ?", r.id);
       run("oauth", "DELETE FROM oauth_discoveries WHERE workspace_id = ?", r.id);
       run("auditEvents", "DELETE FROM audit_events WHERE workspace_id = ?", r.id);
+      db.prepare("DELETE FROM linkedin_mention_pages WHERE workspace_id = ?").run(r.id);
       db.prepare("DELETE FROM workspaces WHERE id = ?").run(r.id);
       for (const s of secrets.filter(Boolean)) vault.delete(s);
     })();
